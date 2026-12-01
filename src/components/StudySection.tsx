@@ -33,9 +33,12 @@ import {
 import { useMandarinSpeech } from '../hooks/useMandarinSpeech';
 import {
   applyLoopRating,
+  cardSupportsMode,
   computeDeckLoopProgressPct,
   createInitialDeckLoopState,
   DeckLoopState,
+  getSupportedModesForCard,
+  makeModeItemId,
   normalizeStudyDirection,
 } from '../utils/confidenceLoopEngine';
 import {
@@ -57,6 +60,18 @@ interface StudySectionProps {
   onRateCard: (cardId: string, rating: ReviewRating, direction: StudyDirection) => void;
   onBackHome: () => void;
   onOpenSettings: () => void;
+}
+
+interface StudyQueueItem {
+  itemId: string;
+  card: Flashcard;
+  mode: StudyMode;
+}
+
+function normalizeHanziForCheck(value: string): string {
+  return value
+    .replace(/[\s，。！？、；：“”‘’（）()《》〈〉·…—,.!?;:'"-]/g, '')
+    .trim();
 }
 
 const CONFIDENCE_STYLE_MAP: Record<RatingKey, string> = {
@@ -132,56 +147,84 @@ export const StudySection: React.FC<StudySectionProps> = ({
     [cards, currentDeck.id]
   );
 
-  // Determine cards eligible for the chosen mode filter.
-  // Word cards ('vocab') also support 'writing' practice without duplicating JSON records.
-  const studyQueue = useMemo(() => {
-    const filtered = deckCards.filter((card) => {
-      if (activeModeFilter === 'writing') {
-        return card.mode === 'writing' || card.mode === 'vocab';
+  // Build study queue items:
+  // - In 'all' mode, expand each card across all supported & enabled modes (vocab, writing, listening)
+  //   so All Modes genuinely mixes every practice type rather than showing vocab only.
+  // - In single-mode filters, pair eligible cards with that chosen mode.
+  const studyItems = useMemo<StudyQueueItem[]>(() => {
+    if (activeModeFilter === 'all') {
+      const items: StudyQueueItem[] = [];
+      for (const card of deckCards) {
+        const modes = getSupportedModesForCard(card, settings.enabledModes);
+        for (const mode of modes) {
+          items.push({
+            itemId: makeModeItemId(card.id, mode),
+            card,
+            mode,
+          });
+        }
       }
-      if (activeModeFilter !== 'all') {
-        return card.mode === activeModeFilter;
-      }
-      return settings.enabledModes[card.mode];
-    });
-    return filtered.length > 0 ? filtered : deckCards;
+      return items;
+    }
+
+    const filtered = deckCards.filter((card) =>
+      cardSupportsMode(card, activeModeFilter)
+    );
+    const baseCards = filtered.length > 0 ? filtered : deckCards;
+    return baseCards.map((card) => ({
+      itemId: makeModeItemId(card.id, activeModeFilter),
+      card,
+      mode: activeModeFilter,
+    }));
   }, [deckCards, activeModeFilter, settings.enabledModes]);
 
-  const cardById = useMemo(() => {
-    const map = new Map<string, Flashcard>();
-    for (const c of studyQueue) map.set(c.id, c);
+  const itemById = useMemo(() => {
+    const map = new Map<string, StudyQueueItem>();
+    for (const item of studyItems) map.set(item.itemId, item);
     return map;
-  }, [studyQueue]);
+  }, [studyItems]);
 
   const bridgeMap = useMemo(() => {
     const map: Record<string, CantoneseBridgeKind | undefined> = {};
-    for (const c of studyQueue) map[c.id] = c.cantoneseBridge;
+    for (const item of studyItems) {
+      map[item.itemId] = item.card.cantoneseBridge;
+    }
     return map;
-  }, [studyQueue]);
+  }, [studyItems]);
+
+  const activeShuffleSeed =
+    activeModeFilter === 'all'
+      ? `all-mix-${currentDeck.id}-${sessionSeed}-${isShuffled ? 'rand' : 'mix'}`
+      : isShuffled
+      ? `shuffle-${currentDeck.id}-${activeModeFilter}-${sessionSeed}`
+      : undefined;
 
   // Confidence-loop state (achsoo reference engine)
   const [loopState, setLoopState] = useState<DeckLoopState>(() =>
     createInitialDeckLoopState(
       currentDeck.id,
-      studyQueue.map((c) => c.id),
+      studyItems.map((item) => item.itemId),
       srsMap,
       bridgeMap,
       undefined,
-      settings.defaultDirection
+      settings.defaultDirection,
+      activeShuffleSeed,
+      isShuffled
     )
   );
 
-  // Re-initialize confidence loop when deck, mode filter, shuffle, or manual restart changes
+  // Re-initialize confidence loop when deck, mode filter, shuffle, enabled modes, or manual restart changes
   useEffect(() => {
     setLoopState(
       createInitialDeckLoopState(
         currentDeck.id,
-        studyQueue.map((c) => c.id),
+        studyItems.map((item) => item.itemId),
         srsMap,
         bridgeMap,
         undefined,
         settings.defaultDirection,
-        isShuffled ? `shuffle-${currentDeck.id}-${sessionSeed}` : undefined
+        activeShuffleSeed,
+        isShuffled
       )
     );
     setIsRevealed(false);
@@ -189,18 +232,27 @@ export const StudySection: React.FC<StudySectionProps> = ({
     setWritingSubmitted(false);
     stopSpeech();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentDeck.id, activeModeFilter, isShuffled, settings.defaultDirection, sessionSeed]);
+  }, [
+    currentDeck.id,
+    activeModeFilter,
+    isShuffled,
+    settings.defaultDirection,
+    settings.enabledModes.vocab,
+    settings.enabledModes.writing,
+    settings.enabledModes.listening,
+    sessionSeed,
+  ]);
 
-  const currentCard = loopState.currentCardId
-    ? cardById.get(loopState.currentCardId)
+  const currentItem = loopState.currentCardId
+    ? itemById.get(loopState.currentCardId)
     : undefined;
+  const currentCard = currentItem?.card;
 
   const effectiveMode: StudyMode =
-    activeModeFilter === 'writing'
-      ? 'writing'
-      : activeModeFilter === 'listening'
-      ? 'listening'
-      : currentCard?.mode ?? 'vocab';
+    currentItem?.mode ??
+    (activeModeFilter === 'all'
+      ? currentCard?.mode ?? 'vocab'
+      : activeModeFilter);
 
   // Reset per-card UI and prefetch next card's audio
   useEffect(() => {
@@ -216,7 +268,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
     const nextCandidateId =
       loopState.activePool.find((id) => id !== loopState.currentCardId) ??
       loopState.waitingQueue[0];
-    const nextCard = nextCandidateId ? cardById.get(nextCandidateId) : undefined;
+    const nextCard = nextCandidateId ? itemById.get(nextCandidateId)?.card : undefined;
     if (nextCard?.audioUrl) {
       prefetchAudio(nextCard.audioUrl);
     }
@@ -226,7 +278,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
     currentCard?.audioUrl,
     loopState.activePool,
     loopState.waitingQueue,
-    cardById,
+    itemById,
     prefetchAudio,
     stopSpeech,
   ]);
@@ -244,10 +296,15 @@ export const StudySection: React.FC<StudySectionProps> = ({
     setActiveModeFilter(mode);
   };
 
+  const handleToggleShuffle = () => {
+    setIsShuffled((prev) => !prev);
+    setSessionSeed((s) => s + 1);
+  };
+
   const handleSkipNext = () => {
     // Treat skip as a soft rate '3' inside the loop without altering SRS mastery
-    if (!currentCard) return;
-    setLoopState((prev) => applyLoopRating(prev, currentCard.id, '3'));
+    if (!currentItem) return;
+    setLoopState((prev) => applyLoopRating(prev, currentItem.itemId, '3'));
   };
 
   const handleCheckWriting = (e?: React.FormEvent) => {
@@ -265,9 +322,9 @@ export const StudySection: React.FC<StudySectionProps> = ({
   };
 
   const handleRateAndAdvance = (rating: RatingKey) => {
-    if (!currentCard) return;
+    if (!currentCard || !currentItem) return;
     onRateCard(currentCard.id, rating, settings.defaultDirection);
-    setLoopState((prev) => applyLoopRating(prev, currentCard.id, rating));
+    setLoopState((prev) => applyLoopRating(prev, currentItem.itemId, rating));
   };
 
   // Keyboard shortcuts (Space/Enter to reveal, 1-5 to rate)
@@ -332,16 +389,20 @@ export const StudySection: React.FC<StudySectionProps> = ({
   };
 
   const modeCounts = useMemo(() => {
-    const writingCount = deckCards.filter(
-      (c) => c.mode === 'writing' || c.mode === 'vocab'
-    ).length;
+    const vocabCount = deckCards.filter((c) => cardSupportsMode(c, 'vocab')).length;
+    const writingCount = deckCards.filter((c) => cardSupportsMode(c, 'writing')).length;
+    const listeningCount = deckCards.filter((c) => cardSupportsMode(c, 'listening')).length;
+    const allCount = deckCards.reduce(
+      (sum, c) => sum + getSupportedModesForCard(c, settings.enabledModes).length,
+      0
+    );
     return {
-      all: deckCards.length,
-      vocab: deckCards.filter((c) => c.mode === 'vocab').length,
+      all: allCount,
+      vocab: vocabCount,
       writing: writingCount,
-      listening: deckCards.filter((c) => c.mode === 'listening').length,
+      listening: listeningCount,
     };
-  }, [deckCards]);
+  }, [deckCards, settings.enabledModes]);
 
   const progressPct = computeDeckLoopProgressPct(loopState);
 
@@ -436,7 +497,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
             </button>
 
             <button
-              onClick={() => setIsShuffled((prev) => !prev)}
+              onClick={handleToggleShuffle}
               aria-label="Shuffle cards"
               title="Shuffle"
               className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
@@ -968,7 +1029,8 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
                               <div className="mt-4 w-full bg-[#FFFDF9] border border-[#C9D6B8] rounded-2xl p-3 text-xs sm:text-sm">
                                 {writingSubmitted && writingInput.trim().length > 0 ? (
-                                  writingInput.trim() === currentCard.hanzi.trim() ? (
+                                  normalizeHanziForCheck(writingInput) ===
+                                  normalizeHanziForCheck(currentCard.hanzi) ? (
                                     <div className="flex items-center justify-center gap-2 text-[#557042] font-bold">
                                       <Check className="w-4 h-4 stroke-[2.6]" />
                                       <span>

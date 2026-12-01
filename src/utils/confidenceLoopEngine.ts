@@ -2,13 +2,63 @@ import {
   CantoneseBridgeKind,
   CardSrsState,
   ConfidenceRating,
+  Flashcard,
   RatingKey,
   ReviewRating,
   StudyDirection,
+  StudyMode,
+  UserSettings,
 } from '../types';
 
 export const DE_TO_ZH_KEY_SUFFIX = '::de-to-zh';
 export const EN_TO_ZH_KEY_SUFFIX = '::en-to-zh';
+const MODE_ITEM_MARKER = '::mode:';
+
+export function makeModeItemId(cardId: string, mode: StudyMode): string {
+  const { cardId: baseId } = parseModeItemId(cardId);
+  return `${baseId}${MODE_ITEM_MARKER}${mode}`;
+}
+
+export function parseModeItemId(itemId: string): {
+  cardId: string;
+  mode?: StudyMode;
+} {
+  const cleanDir = stripDirectionSuffix(itemId);
+  const idx = cleanDir.lastIndexOf(MODE_ITEM_MARKER);
+  if (idx === -1) {
+    return { cardId: cleanDir };
+  }
+  const maybeMode = cleanDir.slice(idx + MODE_ITEM_MARKER.length);
+  if (maybeMode === 'vocab' || maybeMode === 'writing' || maybeMode === 'listening') {
+    return {
+      cardId: cleanDir.slice(0, idx),
+      mode: maybeMode,
+    };
+  }
+  return { cardId: cleanDir };
+}
+
+export function cardSupportsMode(
+  card: Pick<Flashcard, 'mode' | 'audioUrl' | 'hanzi'>,
+  mode: StudyMode
+): boolean {
+  if (mode === 'vocab') return true;
+  if (mode === 'listening') return Boolean(card.audioUrl || card.hanzi);
+  // Word/bridge/custom cards support character writing; full sentence listening cards stay focused on vocab + listening
+  return card.mode === 'writing' || card.mode === 'vocab';
+}
+
+export function getSupportedModesForCard(
+  card: Pick<Flashcard, 'mode' | 'audioUrl' | 'hanzi'>,
+  enabledModes?: UserSettings['enabledModes']
+): StudyMode[] {
+  const order: StudyMode[] = ['vocab', 'writing', 'listening'];
+  const supported = order.filter((m) => {
+    if (enabledModes && !enabledModes[m]) return false;
+    return cardSupportsMode(card, m);
+  });
+  return supported.length > 0 ? supported : [card.mode];
+}
 
 export function normalizeStudyDirection(value: unknown): StudyDirection {
   if (value === 'en-to-zh' || value === 'de-to-zh') {
@@ -71,7 +121,7 @@ export function getSrsStateKey(
   cardId: string,
   direction: StudyDirection = 'zh-to-en'
 ): string {
-  const baseId = stripDirectionSuffix(cardId);
+  const baseId = parseModeItemId(cardId).cardId;
   return direction === 'en-to-zh' ? `${baseId}${DE_TO_ZH_KEY_SUFFIX}` : baseId;
 }
 
@@ -222,6 +272,79 @@ function canClearCard(
   return nextConsHigh >= config.clearConsecutiveHighCount;
 }
 
+/**
+ * Shuffles items and interleaves across modes (vocab / writing / listening)
+ * while spreading apart items that share the same underlying Flashcard ID.
+ */
+function interleaveAndShuffleItems(items: readonly string[], seed: string): string[] {
+  if (items.length <= 1) return [...items];
+
+  const groups: Record<string, string[]> = {};
+  for (const item of items) {
+    const modeKey = parseModeItemId(item).mode ?? 'plain';
+    if (!groups[modeKey]) groups[modeKey] = [];
+    groups[modeKey].push(item);
+  }
+
+  const modeKeys = Object.keys(groups);
+  for (const key of modeKeys) {
+    groups[key] = deterministicShuffle(groups[key], `${seed}:m:${key}`);
+  }
+
+  // Single mode (or no mode suffix): just spread any duplicate base IDs if present
+  if (modeKeys.length === 1) {
+    return groups[modeKeys[0]];
+  }
+
+  const result: string[] = [];
+  const recentBaseIds: string[] = [];
+  let prevMode: string | null = null;
+  let step = 0;
+
+  while (result.length < items.length) {
+    const activeKeys = modeKeys.filter((k) => groups[k].length > 0);
+    if (activeKeys.length === 0) break;
+
+    const nonRepeatKeys = activeKeys.filter((k) => k !== prevMode);
+    const poolKeys = nonRepeatKeys.length > 0 ? nonRepeatKeys : activeKeys;
+
+    // Proportional weighted pick by remaining items so all modes stay mixed end-to-end
+    const totalWeight = poolKeys.reduce((sum, k) => sum + groups[k].length, 0);
+    let ticket = deterministicHash(`${seed}:pick:${step}`) % Math.max(1, totalWeight);
+    let chosenKey = poolKeys[0];
+    for (const k of poolKeys) {
+      if (ticket < groups[k].length) {
+        chosenKey = k;
+        break;
+      }
+      ticket -= groups[k].length;
+    }
+
+    const queue = groups[chosenKey];
+    const searchLimit = Math.min(queue.length, 16);
+    let pickIdx = 0;
+    for (let i = 0; i < searchLimit; i += 1) {
+      const baseId = parseModeItemId(queue[i]).cardId;
+      if (!recentBaseIds.includes(baseId)) {
+        pickIdx = i;
+        break;
+      }
+    }
+
+    const [picked] = queue.splice(pickIdx, 1);
+    result.push(picked);
+    prevMode = chosenKey;
+    const pickedBase = parseModeItemId(picked).cardId;
+    recentBaseIds.push(pickedBase);
+    if (recentBaseIds.length > 4) {
+      recentBaseIds.shift();
+    }
+    step += 1;
+  }
+
+  return result;
+}
+
 export function createInitialDeckLoopState(
   deckId: string,
   deckCardIds: readonly string[],
@@ -229,7 +352,8 @@ export function createInitialDeckLoopState(
   bridgeMap: Record<string, CantoneseBridgeKind | undefined> = {},
   config: ConfidenceLoopConfig = CONFIDENCE_LOOP_CONFIG,
   direction: StudyDirection = 'zh-to-en',
-  shuffleSeed?: string
+  shuffleSeed?: string,
+  mergeUnseenWhenShuffled: boolean = false
 ): DeckLoopState {
   const uniqueIds = Array.from(new Set(deckCardIds.map(stripDirectionSuffix)));
   const cardLoopMeta: Record<string, DeckLoopCardMeta> = {};
@@ -242,10 +366,11 @@ export function createInitialDeckLoopState(
   const buckets: [string[], string[], string[], string[]] = [[], [], [], []];
 
   for (const id of uniqueIds) {
-    const key = getSrsStateKey(id, direction);
+    const baseId = parseModeItemId(id).cardId;
+    const key = getSrsStateKey(baseId, direction);
     const st = persistedStates[key];
     const conf: ConfidenceRating = st?.confidence ?? 0;
-    const bridge = bridgeMap[id];
+    const bridge = bridgeMap[id] ?? bridgeMap[baseId];
     const isDivergent = bridge === 'non_cognate' || bridge === 'false_friend';
 
     cardLoopMeta[id] = {
@@ -272,14 +397,26 @@ export function createInitialDeckLoopState(
     }
   }
 
-  const orderedCardIds = shuffleSeed
-    ? [
-        ...deterministicShuffle(buckets[0], `${shuffleSeed}:b0`),
-        ...deterministicShuffle(buckets[1], `${shuffleSeed}:b1`),
-        ...deterministicShuffle(buckets[2], `${shuffleSeed}:b2`),
-        ...deterministicShuffle(buckets[3], `${shuffleSeed}:b3`),
-      ]
-    : [...buckets[0], ...buckets[1], ...buckets[2], ...buckets[3]];
+  let orderedCardIds: string[];
+  if (shuffleSeed) {
+    if (mergeUnseenWhenShuffled) {
+      const mergedUnseen = [...buckets[0], ...buckets[2]];
+      orderedCardIds = [
+        ...interleaveAndShuffleItems(buckets[1], `${shuffleSeed}:b1`),
+        ...interleaveAndShuffleItems(mergedUnseen, `${shuffleSeed}:b02`),
+        ...interleaveAndShuffleItems(buckets[3], `${shuffleSeed}:b3`),
+      ];
+    } else {
+      orderedCardIds = [
+        ...interleaveAndShuffleItems(buckets[0], `${shuffleSeed}:b0`),
+        ...interleaveAndShuffleItems(buckets[1], `${shuffleSeed}:b1`),
+        ...interleaveAndShuffleItems(buckets[2], `${shuffleSeed}:b2`),
+        ...interleaveAndShuffleItems(buckets[3], `${shuffleSeed}:b3`),
+      ];
+    }
+  } else {
+    orderedCardIds = [...buckets[0], ...buckets[1], ...buckets[2], ...buckets[3]];
+  }
 
   const activeIds = orderedCardIds.filter(
     (id) => !cardLoopMeta[id].verifiedAfterClear
@@ -377,12 +514,16 @@ function selectNextCard(
     return { cardId: null, slotKind: null, interleaveStreak: 0 };
   }
 
+  const lastBaseId = state.lastCardId ? parseModeItemId(state.lastCardId).cardId : null;
+
   if (state.phase === 'sweep') {
     if (state.sweepQueue.length === 0) {
       return { cardId: null, slotKind: null, interleaveStreak: 0 };
     }
     const candidate =
-      state.sweepQueue.find((id) => id !== state.lastCardId) ?? state.sweepQueue[0];
+      state.sweepQueue.find((id) => parseModeItemId(id).cardId !== lastBaseId) ??
+      state.sweepQueue.find((id) => id !== state.lastCardId) ??
+      state.sweepQueue[0];
     return { cardId: candidate, slotKind: 'final-check', interleaveStreak: 0 };
   }
 
@@ -390,7 +531,13 @@ function selectNextCard(
     return { cardId: null, slotKind: null, interleaveStreak: 0 };
   }
 
-  const nonLast = state.activePool.filter((id) => id !== state.lastCardId);
+  const nonSameBase = state.activePool.filter(
+    (id) => parseModeItemId(id).cardId !== lastBaseId
+  );
+  const nonLast =
+    nonSameBase.length > 0
+      ? nonSameBase
+      : state.activePool.filter((id) => id !== state.lastCardId);
   const candidates = nonLast.length > 0 ? nonLast : state.activePool;
 
   const sorted = [...candidates].sort((a, b) => {
@@ -412,7 +559,10 @@ function selectNextCard(
     state.interleaveStreak < config.maxEndgameInterleaveLow
   ) {
     const interleaveCandidate = state.clearedIds.find(
-      (id) => id !== state.lastCardId && !state.recentCardIds.includes(id)
+      (id) =>
+        id !== state.lastCardId &&
+        parseModeItemId(id).cardId !== lastBaseId &&
+        !state.recentCardIds.includes(id)
     );
     if (interleaveCandidate) {
       return {

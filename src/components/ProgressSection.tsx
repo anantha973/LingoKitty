@@ -15,6 +15,7 @@ import {
 } from './KawaiiIllustrations';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
 import { getUiStrings } from '../data/uiStrings';
+import { cardSupportsMode } from '../utils/confidenceLoopEngine';
 
 interface ProgressSectionProps {
   decks: Deck[];
@@ -33,11 +34,9 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
   const totalCards = cards.length;
   const learnedCards = cards.filter((c) => c.learned).length;
 
-  const vocabCards = cards.filter((c) => c.mode === 'vocab');
-  const writingCards = cards.filter(
-    (c) => c.mode === 'writing' || c.mode === 'vocab'
-  );
-  const listeningCards = cards.filter((c) => c.mode === 'listening');
+  const vocabCards = cards.filter((c) => cardSupportsMode(c, 'vocab'));
+  const writingCards = cards.filter((c) => cardSupportsMode(c, 'writing'));
+  const listeningCards = cards.filter((c) => cardSupportsMode(c, 'listening'));
 
   const calculatedAccuracy =
     stats.todayLearned > 0

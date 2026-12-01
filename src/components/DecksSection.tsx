@@ -30,7 +30,11 @@ import { AnimatedMascotScene } from './AnimatedMascotScene';
 import { CUSTOM_DECK_STICKER_CHOICES } from '../data/mascotRegistry';
 import { getUiStrings } from '../data/uiStrings';
 import { useMandarinSpeech } from '../hooks/useMandarinSpeech';
-import { normalizeStudyDirection } from '../utils/confidenceLoopEngine';
+import {
+  cardSupportsMode,
+  getSupportedModesForCard,
+  normalizeStudyDirection,
+} from '../utils/confidenceLoopEngine';
 
 interface DecksSectionProps {
   decks: Deck[];
@@ -192,11 +196,17 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
     ).length;
     const masteryPct = total > 0 ? Math.round((learned / total) * 100) : 0;
 
-    const vocabCount = activeDeckCards.filter((c) => c.mode === 'vocab').length;
-    const writingCount = activeDeckCards.filter(
-      (c) => c.mode === 'writing' || c.mode === 'vocab'
+    const vocabCount = activeDeckCards.filter((c) => cardSupportsMode(c, 'vocab')).length;
+    const writingCount = activeDeckCards.filter((c) =>
+      cardSupportsMode(c, 'writing')
     ).length;
-    const listeningCount = activeDeckCards.filter((c) => c.mode === 'listening').length;
+    const listeningCount = activeDeckCards.filter((c) =>
+      cardSupportsMode(c, 'listening')
+    ).length;
+    const allModesCount = activeDeckCards.reduce(
+      (sum, c) => sum + getSupportedModesForCard(c).length,
+      0
+    );
 
     const progressFill =
       deck.theme === 'pink'
@@ -229,7 +239,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
       {
         id: 'all',
         label: t.allModesOpt,
-        count: total,
+        count: allModesCount,
         activeClass: 'bg-[#49352D] text-[#FFF9F3] border-[#49352D]',
       },
       {
@@ -596,11 +606,13 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
               ).length;
               const progressPct = total > 0 ? Math.round((learned / total) * 100) : 0;
 
-              const vocabCount = deckCards.filter((c) => c.mode === 'vocab').length;
-              const writingCount = deckCards.filter(
-                (c) => c.mode === 'writing' || c.mode === 'vocab'
+              const vocabCount = deckCards.filter((c) => cardSupportsMode(c, 'vocab')).length;
+              const writingCount = deckCards.filter((c) =>
+                cardSupportsMode(c, 'writing')
               ).length;
-              const listeningCount = deckCards.filter((c) => c.mode === 'listening').length;
+              const listeningCount = deckCards.filter((c) =>
+                cardSupportsMode(c, 'listening')
+              ).length;
 
               const progressFill =
                 deck.theme === 'pink'
