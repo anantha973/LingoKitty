@@ -13,6 +13,7 @@ import {
   Flashcard,
   PlacementResult,
   ReviewRating,
+  SessionModeFilter,
   StudyDirection,
   StudyMode,
   StudyStats,
@@ -133,6 +134,9 @@ export default function App() {
   );
 
   const [selectedDeckId, setSelectedDeckId] = useState<string>('cantonese-bridge');
+  const [activeDeckDetailId, setActiveDeckDetailId] = useState<string | null>(null);
+  const [studyInitialMode, setStudyInitialMode] = useState<SessionModeFilter>('all');
+  const [studyReturnToDetail, setStudyReturnToDetail] = useState(false);
   const [showPlacementModal, setShowPlacementModal] = useState(false);
 
   useEffect(() => {
@@ -183,18 +187,45 @@ export default function App() {
     }
   }, [placement]);
 
-  const handleStartStudy = useCallback((deckId?: string) => {
-    if (deckId) {
-      setSelectedDeckId(deckId);
-    }
-    setActiveSection('study');
+  const handleStartStudy = useCallback(
+    (deckId?: string, initialMode: SessionModeFilter = 'all', fromDeckDetail = false) => {
+      if (deckId) {
+        setSelectedDeckId(deckId);
+      }
+      setStudyInitialMode(initialMode);
+      setStudyReturnToDetail(fromDeckDetail);
+      setActiveSection('study');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const handleOpenDeckDetail = useCallback((deckId: string) => {
+    setActiveDeckDetailId(deckId);
+    setActiveSection('decks');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleNavigate = useCallback((section: AppSection) => {
+    if (section === 'decks') {
+      setActiveDeckDetailId(null);
+    }
+    if (section === 'study') {
+      setStudyReturnToDetail(false);
+    }
     setActiveSection(section);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleBackFromStudy = useCallback(() => {
+    if (studyReturnToDetail && selectedDeckId) {
+      setActiveDeckDetailId(selectedDeckId);
+      setActiveSection('decks');
+    } else {
+      setActiveSection('home');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [studyReturnToDetail, selectedDeckId]);
 
   const handleUpdateDirection = useCallback((defaultDirection: StudyDirection) => {
     setSettings((prev) => ({ ...prev, defaultDirection }));
@@ -364,7 +395,13 @@ export default function App() {
         uiLanguage={uiLang}
       />
 
-      <main className="flex-1 px-4 pt-5 pb-24 md:px-8 md:py-8 overflow-y-auto">
+      <main
+        className={`flex-1 overflow-y-auto md:px-8 md:py-8 ${
+          activeSection === 'study'
+            ? 'px-3 pt-3 pb-6'
+            : 'px-4 pt-5 pb-24'
+        }`}
+      >
         {activeSection === 'home' && (
           <HomeDashboard
             decks={decks}
@@ -373,7 +410,8 @@ export default function App() {
             srsMap={srsMap}
             placement={placement}
             uiLanguage={uiLang}
-            onStartStudy={handleStartStudy}
+            onStartStudy={(deckId) => handleStartStudy(deckId, 'all', false)}
+            onOpenDeckDetail={handleOpenDeckDetail}
             onOpenDecks={() => handleNavigate('decks')}
             onOpenPlacement={() => setShowPlacementModal(true)}
           />
@@ -385,12 +423,12 @@ export default function App() {
             cards={cards}
             srsMap={srsMap}
             selectedDeckId={selectedDeckId}
+            initialModeFilter={studyInitialMode}
             onSelectDeck={setSelectedDeckId}
             settings={settings}
-            onUpdateDirection={handleUpdateDirection}
             onTogglePinyin={handleTogglePinyin}
             onRateCard={handleRateCard}
-            onBackHome={() => handleNavigate('home')}
+            onBackHome={handleBackFromStudy}
             onOpenSettings={() => handleNavigate('settings')}
           />
         )}
@@ -399,8 +437,15 @@ export default function App() {
           <DecksSection
             decks={decks}
             cards={cards}
+            srsMap={srsMap}
+            selectedDeckId={activeDeckDetailId}
+            onSelectDeckDetail={setActiveDeckDetailId}
+            studyDirection={settings.defaultDirection}
+            onUpdateDirection={handleUpdateDirection}
             uiLanguage={uiLang}
-            onStartDeckStudy={handleStartStudy}
+            onStartDeckStudy={(deckId, mode) =>
+              handleStartStudy(deckId, mode ?? 'all', true)
+            }
             onCreateDeck={handleCreateDeck}
             onAddCard={handleAddCard}
           />
@@ -428,11 +473,13 @@ export default function App() {
         )}
       </main>
 
-      <MobileBottomNav
-        activeSection={activeSection}
-        onNavigate={handleNavigate}
-        uiLanguage={uiLang}
-      />
+      {activeSection !== 'study' && (
+        <MobileBottomNav
+          activeSection={activeSection}
+          onNavigate={handleNavigate}
+          uiLanguage={uiLang}
+        />
+      )}
 
       {showPlacementModal && (
         <PlacementQuizModal

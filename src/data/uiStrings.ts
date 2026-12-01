@@ -45,11 +45,18 @@ export function getUiStrings(lang: UiLanguage = 'en') {
       title: isEn ? 'Study' : 'Lernen',
       slowMode: isEn ? '0.8× Slow' : '0.8× Langsam',
       normalMode: '1.0× Normal',
+      speedSlowShort: '0.8×',
+      speedNormalShort: '1.0×',
+      switchDeck: isEn ? 'Switch deck' : 'Deck wechseln',
       modeBtn: isEn ? 'Mode' : 'Modus',
       allModes: isEn ? 'All Modes' : 'Alle Modi',
+      allShort: isEn ? 'All' : 'Alle',
       vocab: isEn ? 'Vocab' : 'Vokabeln',
+      vocabShort: isEn ? 'Vocab' : 'Vokab.',
       writing: isEn ? 'Writing' : 'Schreibübung',
+      writeShort: isEn ? 'Write' : 'Schreib.',
       listening: isEn ? 'Listening' : 'Hörübung',
+      listenShort: isEn ? 'Listen' : 'Hören',
       modeVocabDesc: isEn
         ? 'Learn characters, Pinyin & English meanings.'
         : 'Schriftzeichen, Pinyin & englische Bedeutung lernen.',
@@ -74,6 +81,7 @@ export function getUiStrings(lang: UiLanguage = 'en') {
       badgeWriting: isEn ? 'Writing' : 'Schreibübung',
       badgeListening: isEn ? 'Listening' : 'Hörübung',
       cantoneseDiff: isEn ? 'Cantonese ≠ Mandarin' : 'Kantonesisch ≠ Mandarin',
+      cantoneseDiffShort: isEn ? 'Cantonese ≠' : 'Kant. ≠',
       pinyinLabel: 'Pinyin',
       on: isEn ? 'On' : 'An',
       off: isEn ? 'Off' : 'Aus',
@@ -90,8 +98,11 @@ export function getUiStrings(lang: UiLanguage = 'en') {
         : 'Vergleiche die Striche und die Pinyin-Aussprache.',
       playSlowBtn: isEn ? 'Play slowly (0.8×)' : 'Langsam abspielen (0.8×)',
       showAnswer: isEn
-        ? 'Show Answer (Space)'
-        : 'Antwort zeigen (Leertaste)',
+        ? 'Show Answer'
+        : 'Antwort zeigen',
+      tapOrReveal: isEn
+        ? 'Tap card or Reveal'
+        : 'Karte tippen oder zeigen',
       tapToRevealEn: isEn
         ? 'Tap card or swipe up for English'
         : 'Tippen oder nach oben wischen für Englisch',
@@ -156,6 +167,33 @@ export function getUiStrings(lang: UiLanguage = 'en') {
       modeLabel: isEn ? 'Study Mode' : 'Lernmodus',
       grammarLabel: isEn ? 'Part of Speech / Note' : 'Wortart / Hinweis',
       addCardBtn: isEn ? 'Add Card' : 'Karte hinzufügen',
+      backToDecks: isEn ? 'Back to Decks' : 'Zurück zu Decks',
+      openDeckBtn: isEn ? 'Open Deck' : 'Deck öffnen',
+      startStudying: isEn ? 'Start Studying' : 'Lernen starten',
+      studyDirectionTitle: isEn ? 'Study Direction' : 'Lernrichtung',
+      dirZhEnLabel: '中文 → English',
+      dirZhEnHint: isEn
+        ? 'Chinese front · recall meaning'
+        : 'Chinesisch vorn · Bedeutung abrufen',
+      dirEnZhLabel: 'English → 中文',
+      dirEnZhHint: isEn
+        ? 'English front · recall Chinese'
+        : 'Englisch vorn · Chinesisch abrufen',
+      studyModeTitle: isEn ? 'Study Mode' : 'Lernmodus',
+      allModesOpt: isEn ? 'All Modes' : 'Alle Modi',
+      cardsPreviewTitle: isEn ? 'Cards in this Deck' : 'Karten in diesem Deck',
+      searchCardsPlaceholder: isEn
+        ? 'Search Hanzi, Pinyin, or English...'
+        : 'Suche Hanzi, Pinyin oder Englisch...',
+      learnedBadge: isEn ? 'Learned' : 'Gelernt',
+      noMatchingCards: isEn
+        ? 'No cards match your search.'
+        : 'Keine Karten passen zur Suche.',
+      showMoreCards: (remaining: number) =>
+        isEn ? `Show more (${remaining} left)` : `Mehr anzeigen (${remaining} übrig)`,
+      showingCount: (shown: number, total: number) =>
+        isEn ? `Showing ${shown} of ${total}` : `${shown} von ${total} angezeigt`,
+      masteryLabel: (p: number) => (isEn ? `${p}% mastery` : `${p}% gemeistert`),
     },
     progress: {
       title: isEn ? 'Progress' : 'Fortschritt',

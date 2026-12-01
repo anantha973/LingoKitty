@@ -5,6 +5,7 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   BookOpen,
   Pencil,
   Headphones,
@@ -14,9 +15,7 @@ import {
   X,
   Play,
   Keyboard,
-  Layers,
   Loader2,
-  Sparkles,
   RotateCcw,
 } from 'lucide-react';
 import {
@@ -51,9 +50,9 @@ interface StudySectionProps {
   cards: Flashcard[];
   srsMap: Record<string, CardSrsState>;
   selectedDeckId: string;
+  initialModeFilter?: SessionModeFilter;
   onSelectDeck: (deckId: string) => void;
   settings: UserSettings;
-  onUpdateDirection: (dir: StudyDirection) => void;
   onTogglePinyin: () => void;
   onRateCard: (cardId: string, rating: ReviewRating, direction: StudyDirection) => void;
   onBackHome: () => void;
@@ -73,9 +72,9 @@ export const StudySection: React.FC<StudySectionProps> = ({
   cards,
   srsMap,
   selectedDeckId,
+  initialModeFilter = 'all',
   onSelectDeck,
   settings,
-  onUpdateDirection,
   onTogglePinyin,
   onRateCard,
   onBackHome,
@@ -83,20 +82,45 @@ export const StudySection: React.FC<StudySectionProps> = ({
 }) => {
   const t = getUiStrings(settings.uiLanguage ?? 'en').study;
   const activeDirection = normalizeStudyDirection(settings.defaultDirection);
-  const [activeModeFilter, setActiveModeFilter] = useState<SessionModeFilter>('all');
+  const [activeModeFilter, setActiveModeFilter] = useState<SessionModeFilter>(initialModeFilter);
   const [isRevealed, setIsRevealed] = useState(false);
   const [showGerman, setShowGerman] = useState(false);
   const [isShuffled, setIsShuffled] = useState(false);
   const [slowAudio, setSlowAudio] = useState(false);
   const [writingInput, setWritingInput] = useState('');
   const [writingSubmitted, setWritingSubmitted] = useState(false);
-  const [showModePicker, setShowModePicker] = useState(false);
+  const [showDeckMenu, setShowDeckMenu] = useState(false);
   const [sessionSeed, setSessionSeed] = useState(0);
 
   const touchStartYRef = useRef<number | null>(null);
   const writingInputRef = useRef<HTMLInputElement>(null);
+  const deckMenuRef = useRef<HTMLDivElement>(null);
   const { speak, stopSpeech, prefetchAudio, isSpeaking, isLoadingAudio } =
     useMandarinSpeech();
+
+  useEffect(() => {
+    setActiveModeFilter(initialModeFilter);
+  }, [initialModeFilter]);
+
+  useEffect(() => {
+    if (!showDeckMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (deckMenuRef.current && !deckMenuRef.current.contains(e.target as Node)) {
+        setShowDeckMenu(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowDeckMenu(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [showDeckMenu]);
 
   const currentDeck = useMemo(
     () => decks.find((d) => d.id === selectedDeckId) || decks[0],
@@ -218,7 +242,6 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
   const handleSelectModeFilter = (mode: SessionModeFilter) => {
     setActiveModeFilter(mode);
-    setShowModePicker(false);
   };
 
   const handleSkipNext = () => {
@@ -277,7 +300,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
     return (
       <AnimatedMascotScene
         mascot={mascot}
-        className="w-24 h-22 sm:w-28 sm:h-24"
+        className="w-18 h-16 sm:w-24 sm:h-20"
         showAccents={isRevealed}
         celebrateTrigger={isRevealed ? `${card.id}-rev` : undefined}
         idleMotion="breathe"
@@ -324,65 +347,98 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto">
-      <div className="bg-[#FDF7F0] border border-[#E6D7C8] rounded-3xl p-4 sm:p-7 shadow-xs">
-        {/* Top Study Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+      <div className="bg-[#FDF7F0] border border-[#E6D7C8] rounded-3xl p-3.5 sm:p-6 shadow-xs">
+        {/* Compact Single-Row Study Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               onClick={onBackHome}
-              aria-label="Zurück zur Startseite"
-              className="w-10 h-10 rounded-xl bg-[#FFFDF9] border border-[#E6D7C8] flex items-center justify-center text-[#49352D] hover:bg-[#F5E9DC] transition-colors cursor-pointer"
+              aria-label={t.backOverview}
+              className="w-10 h-10 shrink-0 rounded-xl bg-[#FFFDF9] border border-[#E6D7C8] flex items-center justify-center text-[#49352D] hover:bg-[#F5E9DC] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-base sm:text-lg font-bold text-[#49352D]">{t.title}</span>
-              <span className="text-[#8C7568] font-bold">·</span>
-              <select
-                value={currentDeck.id}
-                onChange={(e) => onSelectDeck(e.target.value)}
-                aria-label="Deck"
-                className="bg-[#FFFDF9] border border-[#E6D7C8] rounded-xl px-3 py-1.5 text-sm sm:text-base font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C] cursor-pointer max-w-[230px] sm:max-w-none"
+            <div className="relative min-w-0 flex-1 max-w-[230px] sm:max-w-[340px]" ref={deckMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShowDeckMenu((prev) => !prev)}
+                aria-expanded={showDeckMenu}
+                aria-haspopup="listbox"
+                title={t.switchDeck}
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FFFDF9] border border-[#E6D7C8] hover:border-[#D6C1B0] flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer"
               >
-                {decks.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title}
-                  </option>
-                ))}
-              </select>
+                <span className="text-sm font-bold text-[#49352D] truncate">
+                  {currentDeck.title}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#8C7568] shrink-0 transition-transform ${
+                    showDeckMenu ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showDeckMenu && (
+                <div
+                  role="listbox"
+                  aria-label={t.switchDeck}
+                  className="absolute left-0 top-full mt-1.5 z-40 w-64 sm:w-72 max-h-72 overflow-y-auto rounded-2xl bg-[#FFFDF9] border border-[#E6D7C8] shadow-lg p-1.5 space-y-0.5"
+                >
+                  {decks.map((d) => {
+                    const isSelected = d.id === currentDeck.id;
+                    const count = cards.filter((c) => c.deckId === d.id).length;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onSelectDeck(d.id);
+                          setActiveModeFilter('all');
+                          setShowDeckMenu(false);
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#FAD7DC]/60 text-[#49352D]'
+                            : 'text-[#6B5344] hover:bg-[#F5EBE0]'
+                        }`}
+                      >
+                        <span className="text-xs sm:text-sm font-bold truncate">
+                          {d.title}
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] font-semibold text-[#8C7568] tabular-nums">
+                            {count}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-[#C86D7A]" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => setSlowAudio((prev) => !prev)}
-              title={t.slowMode}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              aria-label={slowAudio ? t.slowMode : t.normalMode}
+              title={slowAudio ? t.slowMode : t.normalMode}
+              className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
                 slowAudio
                   ? 'bg-[#E3ECD6] border-[#A9B99A] text-[#3F5232]'
                   : 'bg-[#FFFDF9] border-[#E6D7C8] text-[#6B5344] hover:text-[#49352D]'
               }`}
             >
-              {slowAudio ? t.slowMode : t.normalMode}
-            </button>
-
-            <button
-              onClick={() => setShowModePicker((prev) => !prev)}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                showModePicker
-                  ? 'bg-[#FAD7DC] border-[#E98F9C] text-[#49352D]'
-                  : 'bg-[#FFFDF9] border-[#E6D7C8] text-[#6B5344] hover:text-[#49352D]'
-              }`}
-            >
-              <Layers className="w-4 h-4" />
-              <span className="hidden sm:inline">{t.modeBtn}</span>
+              {slowAudio ? t.speedSlowShort : t.speedNormalShort}
             </button>
 
             <button
               onClick={() => setIsShuffled((prev) => !prev)}
-              aria-label="Karten mischen"
-              title="Karten mischen"
+              aria-label="Shuffle cards"
+              title="Shuffle"
               className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
                 isShuffled
                   ? 'bg-[#FAD7DC] border-[#E98F9C] text-[#49352D]'
@@ -394,8 +450,8 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
             <button
               onClick={onOpenSettings}
-              aria-label="Lerneinstellungen"
-              title="Einstellungen"
+              aria-label="Settings"
+              title="Settings"
               className="w-10 h-10 rounded-xl bg-[#FFFDF9] border border-[#E6D7C8] flex items-center justify-center text-[#6B5344] hover:bg-[#F5E9DC] transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4" />
@@ -403,117 +459,83 @@ export const StudySection: React.FC<StudySectionProps> = ({
           </div>
         </div>
 
-        {/* Mode Filter Bar */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        {/* Single-Row Non-Wrapping Mode Filter Strip */}
+        <div className="mt-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             onClick={() => handleSelectModeFilter('all')}
-            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-1 min-w-fit inline-flex items-center justify-center px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
               activeModeFilter === 'all'
                 ? 'bg-[#49352D] text-[#FFF9F1] border-[#49352D] shadow-2xs'
                 : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:border-[#C7B2A3]'
             }`}
           >
-            {t.allModes} ({modeCounts.all})
+            {t.allShort} ({modeCounts.all})
           </button>
 
           <button
             onClick={() => handleSelectModeFilter('vocab')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition-all cursor-pointer whitespace-nowrap ${
-              activeModeFilter === 'vocab'
-                ? 'bg-[#FAD7DC] text-[#49352D] border-[#E598A4] shadow-2xs'
-                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#FCECEF]/60'
+            disabled={modeCounts.vocab === 0}
+            className={`flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border transition-all whitespace-nowrap shrink-0 tabular-nums ${
+              modeCounts.vocab === 0
+                ? 'bg-[#FFFDF9]/60 text-[#A8968A] border-[#E6D7C8]/70 cursor-not-allowed'
+                : activeModeFilter === 'vocab'
+                ? 'bg-[#FAD7DC] text-[#49352D] border-[#E598A4] shadow-2xs cursor-pointer'
+                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#FCECEF]/60 cursor-pointer'
             }`}
           >
-            <BookOpen className="w-3.5 h-3.5 text-[#C86D7A]" />
-            <span>{t.vocab} ({modeCounts.vocab})</span>
+            <BookOpen className="w-3 h-3 text-[#C86D7A] shrink-0 hidden sm:inline" />
+            <span>
+              {t.vocabShort} ({modeCounts.vocab})
+            </span>
           </button>
 
           <button
             onClick={() => handleSelectModeFilter('writing')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition-all cursor-pointer whitespace-nowrap ${
-              activeModeFilter === 'writing'
-                ? 'bg-[#E2ECD5] text-[#49352D] border-[#A9B99A] shadow-2xs'
-                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#EDF1E4]/60'
+            disabled={modeCounts.writing === 0}
+            className={`flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border transition-all whitespace-nowrap shrink-0 tabular-nums ${
+              modeCounts.writing === 0
+                ? 'bg-[#FFFDF9]/60 text-[#A8968A] border-[#E6D7C8]/70 cursor-not-allowed'
+                : activeModeFilter === 'writing'
+                ? 'bg-[#E2ECD5] text-[#49352D] border-[#A9B99A] shadow-2xs cursor-pointer'
+                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#EDF1E4]/60 cursor-pointer'
             }`}
           >
-            <Pencil className="w-3.5 h-3.5 text-[#6A7F5B]" />
-            <span>{t.writing} ({modeCounts.writing})</span>
+            <Pencil className="w-3 h-3 text-[#6A7F5B] shrink-0 hidden sm:inline" />
+            <span>
+              {t.writeShort} ({modeCounts.writing})
+            </span>
           </button>
 
           <button
             onClick={() => handleSelectModeFilter('listening')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition-all cursor-pointer whitespace-nowrap ${
-              activeModeFilter === 'listening'
-                ? 'bg-[#F5DCEB] text-[#49352D] border-[#D8A7C4] shadow-2xs'
-                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#F9EBF3]/60'
+            disabled={modeCounts.listening === 0}
+            className={`flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border transition-all whitespace-nowrap shrink-0 tabular-nums ${
+              modeCounts.listening === 0
+                ? 'bg-[#FFFDF9]/60 text-[#A8968A] border-[#E6D7C8]/70 cursor-not-allowed'
+                : activeModeFilter === 'listening'
+                ? 'bg-[#F5DCEB] text-[#49352D] border-[#D8A7C4] shadow-2xs cursor-pointer'
+                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#F9EBF3]/60 cursor-pointer'
             }`}
           >
-            <Headphones className="w-3.5 h-3.5 text-[#A4678E]" />
-            <span>{t.listening} ({modeCounts.listening})</span>
+            <Headphones className="w-3 h-3 text-[#A4678E] shrink-0 hidden sm:inline" />
+            <span>
+              {t.listenShort} ({modeCounts.listening})
+            </span>
           </button>
         </div>
 
-        {showModePicker && (
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-[#FFFDF9] border border-[#E6D7C8] rounded-2xl">
-            <button
-              onClick={() => handleSelectModeFilter('vocab')}
-              className="text-left p-4 rounded-2xl bg-[#FCECEF] border border-[#F2CFD6] hover:shadow-xs transition-all cursor-pointer flex items-start gap-3"
-            >
-              <div className="w-10 h-10 rounded-full bg-[#FAD7DC] flex items-center justify-center shrink-0">
-                <BookOpen className="w-5 h-5 text-[#49352D]" />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-[#49352D]">{t.vocab}</p>
-                <p className="text-xs font-semibold text-[#6B5344] mt-0.5">
-                  {t.modeVocabDesc}
-                </p>
-              </div>
-            </button>
-
-            <button
-              onClick={() => handleSelectModeFilter('writing')}
-              className="text-left p-4 rounded-2xl bg-[#EDF1E4] border border-[#D8E2C8] hover:shadow-xs transition-all cursor-pointer flex items-start gap-3"
-            >
-              <div className="w-10 h-10 rounded-full bg-[#DCE5D0] flex items-center justify-center shrink-0">
-                <Pencil className="w-5 h-5 text-[#49352D]" />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-[#49352D]">{t.writing}</p>
-                <p className="text-xs font-semibold text-[#6B5344] mt-0.5">
-                  {t.modeWritingDesc}
-                </p>
-              </div>
-            </button>
-
-            <button
-              onClick={() => handleSelectModeFilter('listening')}
-              className="text-left p-4 rounded-2xl bg-[#F8EBF4] border border-[#E8CCE0] hover:shadow-xs transition-all cursor-pointer flex items-start gap-3"
-            >
-              <div className="w-10 h-10 rounded-full bg-[#F0D5E6] flex items-center justify-center shrink-0">
-                <Headphones className="w-5 h-5 text-[#49352D]" />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-[#49352D]">{t.listening}</p>
-                <p className="text-xs font-semibold text-[#6B5344] mt-0.5">
-                  {t.modeListeningDesc}
-                </p>
-              </div>
-            </button>
-          </div>
-        )}
-
-        {/* Session Progress Bar (Confidence Loop) */}
-        <div className="mt-4 flex items-center gap-3">
-          <div className="flex-1 h-2.5 rounded-full bg-[#EADFD3] overflow-hidden">
+        {/* Slim Single-Line Progress Row */}
+        <div className="mt-2.5 flex items-center gap-2.5">
+          <div className="flex-1 h-2 rounded-full bg-[#EADFD3] overflow-hidden">
             <div
               className="h-full rounded-full bg-[#E58F9D] transition-all duration-300"
               style={{ width: `${Math.max(4, progressPct)}%` }}
             />
           </div>
-          <span className="text-xs font-bold text-[#6B5344] tabular-nums shrink-0">
+          <span className="text-[11px] sm:text-xs font-bold text-[#6B5344] tabular-nums shrink-0 whitespace-nowrap">
             {loopState.phase === 'sweep'
-              ? `${t.finalCheck} (${loopState.sweepPassedIds.length}/${loopState.finalCheckTotal})`
-              : `${loopState.clearedIds.length} / ${loopState.orderedCardIds.length} ${t.masteredProgress} (${progressPct}%)`}
+              ? `${t.finalCheck} ${loopState.sweepPassedIds.length}/${loopState.finalCheckTotal}`
+              : `${loopState.clearedIds.length} / ${loopState.orderedCardIds.length} · ${progressPct}%`}
           </span>
         </div>
 
@@ -554,10 +576,10 @@ export const StudySection: React.FC<StudySectionProps> = ({
         ) : (
           <>
             {/* Active Flashcard Stage */}
-            <div className="mt-5 relative flex items-center justify-center gap-2 sm:gap-4">
+            <div className="mt-3 relative flex items-center justify-center gap-2 sm:gap-4">
               <button
                 onClick={onBackHome}
-                aria-label="Zurück"
+                aria-label="Back"
                 className="hidden sm:flex w-10 h-10 rounded-full bg-[#FFFDF9] border border-[#E6D7C8] items-center justify-center text-[#6B5344] hover:text-[#49352D] hover:bg-[#F5E9DC] transition-colors shrink-0 cursor-pointer shadow-2xs"
               >
                 <ChevronLeft className="w-5 h-5" />
@@ -613,29 +635,29 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           advanceCardDisclosure();
                         }
                       }}
-                      className={`relative overflow-hidden rounded-3xl border-2 p-5 sm:p-8 min-h-[340px] sm:min-h-[370px] flex flex-col transition-colors duration-200 shadow-xs ${cardSurfaceClass}`}
+                      className={`relative overflow-hidden rounded-3xl border-2 p-4 sm:p-6 min-h-[250px] sm:min-h-[320px] flex flex-col transition-colors duration-200 shadow-xs ${cardSurfaceClass}`}
                     >
                       <div className="pointer-events-none absolute top-2 right-2.5 opacity-90">
-                        <SakuraBranchCorner className="w-8 h-6" />
+                        <SakuraBranchCorner className="w-7 h-5 sm:w-8 sm:h-6" />
                       </div>
 
-                      <div className="pointer-events-none absolute bottom-3 left-3 opacity-85">
-                        <SmallSakuraFlower className="w-6 h-6" />
+                      <div className="pointer-events-none absolute bottom-2.5 left-2.5 opacity-80">
+                        <SmallSakuraFlower className="w-5 h-5 sm:w-6 sm:h-6" />
                       </div>
 
-                      {/* Card Top Bar */}
-                      <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2">
+                      {/* Single-Row In-Card Top Bar */}
+                      <div className="relative z-10 flex items-center justify-between gap-1.5 flex-nowrap mr-7">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-nowrap">
                           <div
-                            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs sm:text-sm font-bold ${modeMeta.badgeBg}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 ${modeMeta.badgeBg}`}
                           >
-                            <ModeIcon className="w-4 h-4" />
+                            <ModeIcon className="w-3.5 h-3.5 shrink-0" />
                             <span>{modeMeta.label}</span>
                           </div>
 
                           {isDivergent && (
-                            <span className="px-2.5 py-1 rounded-full bg-[#FBE7D3] border border-[#E5BE96] text-[11px] font-bold text-[#6B421C]">
-                              {t.cantoneseDiff}
+                            <span className="px-2 py-1 rounded-full bg-[#FBE7D3] border border-[#E5BE96] text-[10px] sm:text-[11px] font-bold text-[#6B421C] whitespace-nowrap shrink-0">
+                              {t.cantoneseDiffShort}
                             </span>
                           )}
                         </div>
@@ -643,7 +665,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                         {effectiveMode === 'vocab' && (
                           <button
                             onClick={onTogglePinyin}
-                            className="mr-7 text-xs font-bold px-2.5 py-1 rounded-lg bg-[#FFF9F1]/90 border border-[#E6D7C8] text-[#6B5344] hover:text-[#49352D] transition-colors cursor-pointer"
+                            className="text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-lg bg-[#FFF9F1]/90 border border-[#E6D7C8] text-[#6B5344] hover:text-[#49352D] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                             title={t.pinyinLabel}
                           >
                             {t.pinyinLabel}: {settings.showPinyin ? t.on : t.off}
@@ -660,11 +682,11 @@ export const StudySection: React.FC<StudySectionProps> = ({
                             advanceCardDisclosure();
                           }}
                         >
-                          {/* Upper ~40%: stays visible on top after flip */}
-                          <div className="flex flex-col items-center justify-center pt-4 pb-3 border-b border-[#E6D7C8]/60 text-center">
+                          {/* Upper section: stays visible on top after flip */}
+                          <div className="flex flex-col items-center justify-center pt-3 pb-2.5 border-b border-[#E6D7C8]/60 text-center">
                             {isChineseFront ? (
                               <>
-                                <p className="font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-tight select-all">
+                                <p className="font-chinese text-4xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-tight select-all">
                                   {currentCard.hanzi}
                                 </p>
                                 {currentCard.traditional &&
@@ -676,7 +698,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       </span>
                                     </p>
                                   )}
-                                <div className="mt-3 flex items-center justify-center gap-2.5 flex-wrap">
+                                <div className="mt-2.5 flex items-center justify-center gap-2.5 flex-wrap">
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -709,7 +731,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   {primaryMeaning}
                                 </p>
                                 {(currentCard.level || currentCard.grammar) && (
-                                  <p className="text-xs font-semibold text-[#8C7568] mt-1.5">
+                                  <p className="text-xs font-semibold text-[#8C7568] mt-1">
                                     {currentCard.level}
                                     {currentCard.grammar ? ` · ${currentCard.grammar}` : ''}
                                   </p>
@@ -718,10 +740,10 @@ export const StudySection: React.FC<StudySectionProps> = ({
                             )}
                           </div>
 
-                          {/* Lower ~60%: revealed back + progressive German secondary disclosure */}
-                          <div className="flex-1 flex flex-col items-center justify-center px-2 pt-3 pb-1 min-h-[145px]">
+                          {/* Lower section: revealed back + progressive German secondary disclosure */}
+                          <div className="flex-1 flex flex-col items-center justify-center px-1.5 pt-2.5 pb-1 min-h-[96px] sm:min-h-[120px]">
                             {!isRevealed ? (
-                              <div className="flex flex-col items-center gap-1.5 opacity-60">
+                              <div className="flex flex-col items-center gap-1 opacity-65">
                                 <p className="text-xs font-semibold text-[#8C7568]">
                                   {isChineseFront ? t.tapToRevealEn : t.tapToRevealZh}
                                 </p>
@@ -1099,13 +1121,13 @@ export const StudySection: React.FC<StudySectionProps> = ({
                         </div>
                       )}
 
-                      <div className="relative z-10 flex items-end justify-between min-h-[44px]">
+                      <div className="relative z-10 flex items-end justify-between min-h-[32px]">
                         <div className="flex items-center">
                           {effectiveMode === 'writing' && (
                             <div className="-mb-2 -ml-1">
                               <AnimatedMascotScene
                                 mascot={isRevealed ? 'craftyCreator' : 'artistKitty'}
-                                className="w-22 h-18 sm:w-26 sm:h-20"
+                                className="w-18 h-14 sm:w-24 sm:h-18"
                                 showAccents={isRevealed}
                                 celebrateTrigger={isRevealed ? `${currentCard.id}-write` : undefined}
                                 idleMotion="breathe"
@@ -1116,7 +1138,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                             <div className="-mb-2 -ml-1">
                               <AnimatedMascotScene
                                 mascot={slowAudio ? 'singingRain' : 'musicMakers'}
-                                className="w-24 h-20 sm:w-28 sm:h-22"
+                                className="w-20 h-16 sm:w-24 sm:h-20"
                                 isAudioPlaying={isSpeaking}
                                 idleMotion="float"
                               />
@@ -1134,65 +1156,45 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
               <button
                 onClick={handleSkipNext}
-                aria-label="Später zeigen"
-                title="Später zeigen"
+                aria-label="Skip for now"
+                title="Skip for now"
                 className="hidden sm:flex w-10 h-10 rounded-full bg-[#FFFDF9] border border-[#E6D7C8] items-center justify-center text-[#6B5344] hover:text-[#49352D] hover:bg-[#F5E9DC] transition-colors shrink-0 cursor-pointer shadow-2xs"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Bottom Controls Bar: Direction Switcher + 5-Point Confidence Rating */}
-            <div className="mt-5 flex flex-col items-center gap-3.5 max-w-xl mx-auto">
-              <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-1.5 bg-[#FFFDF9] border border-[#E6D7C8] rounded-full p-1 shadow-2xs">
-                  <button
-                    onClick={() => onUpdateDirection('zh-to-en')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                      activeDirection === 'zh-to-en'
-                        ? 'bg-[#E98F9C] text-white shadow-2xs'
-                        : 'text-[#6B5344] hover:text-[#49352D]'
-                    }`}
-                  >
-                    中文 → English
-                  </button>
-                  <button
-                    onClick={() => onUpdateDirection('en-to-zh')}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                      activeDirection === 'en-to-zh'
-                        ? 'bg-[#E98F9C] text-white shadow-2xs'
-                        : 'text-[#6B5344] hover:text-[#49352D]'
-                    }`}
-                  >
-                    English → 中文
-                  </button>
-                </div>
-
-                {!isRevealed && effectiveMode !== 'vocab' && (
+            {/* Primary Action Area directly underneath the card */}
+            <div className="mt-3.5 flex flex-col items-center max-w-xl mx-auto">
+              {!isRevealed ? (
+                effectiveMode !== 'vocab' ? (
                   <button
                     onClick={handleRevealAnswer}
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-[#FAD7DC] hover:bg-[#F4B5BE] border border-[#E98F9C]/40 text-[#49352D] font-bold text-sm shadow-2xs transition-all cursor-pointer whitespace-nowrap"
+                    className="min-h-[46px] inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full bg-[#FAD7DC] hover:bg-[#F4B5BE] border border-[#E98F9C]/50 text-[#49352D] font-bold text-sm shadow-2xs transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
                   >
                     <Eye className="w-4 h-4 text-[#C86D7A]" />
                     <span>{t.showAnswer}</span>
                   </button>
-                )}
-              </div>
-
-              {isRevealed && (
-                <div className="w-full grid grid-cols-5 gap-1.5 sm:gap-2">
+                ) : (
+                  <button
+                    onClick={handleRevealAnswer}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-full bg-[#FFFDF9] hover:bg-[#FCECEF] border border-[#E6D7C8] text-[#6B5344] hover:text-[#49352D] font-bold text-xs sm:text-sm transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#C86D7A]" />
+                    <span>{t.tapOrReveal}</span>
+                  </button>
+                )
+              ) : (
+                <div className="w-full grid grid-cols-5 gap-2 sm:gap-2.5">
                   {t.ratings.map((btn) => (
                     <button
                       key={btn.key}
                       onClick={() => handleRateAndAdvance(btn.key)}
-                      className={`flex flex-col items-center justify-center py-2 px-1.5 rounded-2xl border font-bold transition-all cursor-pointer ${CONFIDENCE_STYLE_MAP[btn.key]}`}
+                      aria-label={`${btn.label} (${btn.sub})`}
+                      title={`${btn.label} · ${btn.sub}`}
+                      className={`min-h-[48px] sm:min-h-[52px] flex items-center justify-center rounded-2xl border text-base sm:text-lg font-extrabold tabular-nums transition-all active:scale-95 cursor-pointer shadow-2xs ${CONFIDENCE_STYLE_MAP[btn.key]}`}
                     >
-                      <span className="text-[11px] sm:text-xs leading-tight whitespace-nowrap">
-                        {btn.label}
-                      </span>
-                      <span className="text-[10px] font-semibold opacity-75 hidden sm:inline">
-                        {btn.sub}
-                      </span>
+                      {btn.key}
                     </button>
                   ))}
                 </div>

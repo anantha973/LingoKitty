@@ -35,6 +35,7 @@ interface HomeDashboardProps {
   placement: PlacementResult;
   uiLanguage?: UiLanguage;
   onStartStudy: (deckId?: string) => void;
+  onOpenDeckDetail: (deckId: string) => void;
   onOpenDecks: () => void;
   onOpenPlacement: () => void;
 }
@@ -47,6 +48,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   placement,
   uiLanguage = 'en',
   onStartStudy,
+  onOpenDeckDetail,
   onOpenDecks,
   onOpenPlacement,
 }) => {
@@ -255,7 +257,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               return (
                 <button
                   key={deck.id}
-                  onClick={() => onStartStudy(deck.id)}
+                  onClick={() => onOpenDeckDetail(deck.id)}
                   className={`group text-left relative overflow-hidden rounded-2xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-xs cursor-pointer flex flex-col justify-between min-h-[126px] ${cardBg}`}
                 >
                   <div className="flex items-start justify-between gap-2">
