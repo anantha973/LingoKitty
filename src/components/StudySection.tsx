@@ -292,6 +292,55 @@ export const StudySection: React.FC<StudySectionProps> = ({
     });
   };
 
+  const playExampleSentence = (
+    ex: NonNullable<Flashcard['exampleSentence']>
+  ) => {
+    speak(ex.hanzi, {
+      audioUrl: ex.audioUrl,
+      slow: slowAudio,
+    });
+  };
+
+  const renderExampleSentenceBox = (
+    ex: Flashcard['exampleSentence']
+  ) => {
+    if (!ex) return null;
+    return (
+      <div className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#E6D7C8] text-left">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C7568]">
+            {t.exampleLabel}
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              playExampleSentence(ex);
+            }}
+            aria-label={t.playExampleLabel}
+            title={t.playExampleLabel}
+            className="w-6 h-6 rounded-full bg-[#FAD7DC]/75 hover:bg-[#F4B5BE] text-[#49352D] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <p className="font-chinese text-sm sm:text-base font-bold text-[#49352D] leading-snug">
+          {ex.hanzi}
+        </p>
+        {ex.pinyin && (
+          <p className="text-[11px] sm:text-xs font-semibold text-[#8C7568] mt-0.5 leading-snug">
+            {ex.pinyin}
+          </p>
+        )}
+        {ex.english && (
+          <p className="text-xs font-semibold text-[#6B5344] mt-0.5 leading-snug">
+            {ex.english}
+          </p>
+        )}
+      </div>
+    );
+  };
+
   const handleSelectModeFilter = (mode: SessionModeFilter) => {
     setActiveModeFilter(mode);
   };
@@ -785,6 +834,12 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                     </span>
                                   )}
                                 </div>
+                                {settings.showPinyin && currentCard.cantoneseJyutping && (
+                                  <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FBF3E8] border border-[#E8D5BE] text-[11px] font-bold text-[#6B5344]">
+                                    <span className="text-[#8C7568]">{t.cantoneseLabel}</span>
+                                    <span>{currentCard.cantoneseJyutping}</span>
+                                  </div>
+                                )}
                               </>
                             ) : (
                               <>
@@ -868,6 +923,14 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                         {currentCard.pinyin}
                                       </span>
                                     </div>
+                                    {currentCard.cantoneseJyutping && (
+                                      <p className="mt-1 text-xs font-bold text-[#8C7568]">
+                                        {t.cantoneseLabel}{' '}
+                                        <span className="text-[#6B5344]">
+                                          {currentCard.cantoneseJyutping}
+                                        </span>
+                                      </p>
+                                    )}
                                     {bridgeNoteText && (
                                       <p className="text-xs font-bold text-[#8A5A2B] mt-1.5">
                                         {bridgeNoteText}
@@ -875,6 +938,8 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                     )}
                                   </div>
                                 )}
+
+                                {renderExampleSentenceBox(currentCard.exampleSentence)}
 
                                 {/* Secondary back: German (lighter/smaller preview -> full reveal on click/swipe) */}
                                 {secondaryGerman && (
@@ -1026,8 +1091,16 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   )}
                                 </button>
                               </div>
+                              {currentCard.cantoneseJyutping && (
+                                <p className="mt-1.5 text-xs font-bold text-[#8C7568]">
+                                  {t.cantoneseLabel}{' '}
+                                  <span className="text-[#6B5344]">
+                                    {currentCard.cantoneseJyutping}
+                                  </span>
+                                </p>
+                              )}
 
-                              <div className="mt-4 w-full bg-[#FFFDF9] border border-[#C9D6B8] rounded-2xl p-3 text-xs sm:text-sm">
+                              <div className="mt-3.5 w-full bg-[#FFFDF9] border border-[#C9D6B8] rounded-2xl p-3 text-xs sm:text-sm">
                                 {writingSubmitted && writingInput.trim().length > 0 ? (
                                   normalizeHanziForCheck(writingInput) ===
                                   normalizeHanziForCheck(currentCard.hanzi) ? (
@@ -1063,6 +1136,11 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   </p>
                                 )}
                               </div>
+                              {currentCard.exampleSentence && (
+                                <div className="mt-2.5 w-full">
+                                  {renderExampleSentenceBox(currentCard.exampleSentence)}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1145,6 +1223,14 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   <Volume2 className="w-4 h-4" />
                                 </button>
                               </div>
+                              {currentCard.cantoneseJyutping && (
+                                <p className="mt-1.5 text-xs font-bold text-[#8C7568]">
+                                  {t.cantoneseLabel}{' '}
+                                  <span className="text-[#6B5344]">
+                                    {currentCard.cantoneseJyutping}
+                                  </span>
+                                </p>
+                              )}
 
                               {/* Primary English meaning box — secondary German revealed progressively */}
                               <div className="mt-5 w-full bg-[#EFE7DC]/90 border border-[#DFD1C1] rounded-2xl px-4 py-3 text-center">

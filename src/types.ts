@@ -34,12 +34,20 @@ export interface SentenceToken {
   gloss: string;
 }
 
+export interface ExampleSentence {
+  hanzi: string;
+  pinyin: string;
+  english: string;
+  audioUrl?: string;
+}
+
 export interface Flashcard {
   id: string;
   deckId: string;
   hanzi: string;
   traditional?: string;
   pinyin: string;
+  cantoneseJyutping?: string;
   german: string;
   english?: string;
   grammar?: string;
@@ -51,6 +59,7 @@ export interface Flashcard {
   cantoneseBridge?: CantoneseBridgeKind;
   bridgeNote?: string;
   bridgeNoteDe?: string;
+  exampleSentence?: ExampleSentence;
   grammarTags?: string[];
   tokens?: SentenceToken[];
   illustration?: 'apple' | 'water' | 'coffee' | 'tea' | 'cat' | 'flower' | 'dango' | 'book';

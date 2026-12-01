@@ -33,6 +33,8 @@ SOURCES = {
     "handedict.u8": "https://raw.githubusercontent.com/zydeo/HanDeDict/master/handedict.u8",
     "cmn_audios_words.txt": "https://raw.githubusercontent.com/hugolpz/audio-cmn/master/lists/cmn-audios_words.txt",
     "sentences.json": "https://raw.githubusercontent.com/no7z/hsk-sentences-audio/main/dist/sentences.json",
+    "jyut6ping3.chars.dict.yaml": "https://raw.githubusercontent.com/rime/rime-cantonese/main/jyut6ping3.chars.dict.yaml",
+    "jyut6ping3.words.dict.yaml": "https://raw.githubusercontent.com/rime/rime-cantonese/main/jyut6ping3.words.dict.yaml",
 }
 
 POS_DE = {
@@ -158,6 +160,8 @@ PREFERRED_FORM_SPEC: dict[str, tuple[str, str | None]] = {
     "分": ("fen1", None),
     "切": ("qie1", None),
     "空": ("kong1", None),
+    "更": ("geng4", None),
+    "称": ("cheng1", None),
     "量": ("liang2", None),
     "倒": ("dao4", None),
     "把": ("ba3", None),
@@ -476,14 +480,272 @@ def lookup_german(
     return "; ".join(en_fallback[:2]) if en_fallback else simp
 
 
+TRAD_HK_VARIANT_TABLE = str.maketrans({
+    "為": "爲",
+    "裡": "裏",
+    "群": "羣",
+    "峰": "峯",
+    "説": "說",
+    "麵": "麪",
+    "線": "綫",
+    "衛": "衞",
+    "煙": "烟",
+})
+
+# Explicit (hanzi, mandarin_num_pinyin_or_empty) -> Cantonese Jyutping for common polyphones
+JYUTPING_OVERRIDES: dict[tuple[str, str], str] = {
+    ("为", "wei4"): "wai6",
+    ("为", "wei2"): "wai4",
+    ("长", "chang2"): "coeng4",
+    ("长", "zhang3"): "zoeng2",
+    ("行", "xing2"): "hang4",
+    ("行", "hang2"): "hong4",
+    ("觉", "jue2"): "gok3",
+    ("觉", "jiao4"): "gaau3",
+    ("重", "zhong4"): "zung6",
+    ("重", "chong2"): "cung4",
+    ("少", "shao3"): "siu2",
+    ("少", "shao4"): "siu3",
+    ("难", "nan2"): "naan4",
+    ("难", "nan4"): "naan6",
+    ("数", "shu3"): "sou2",
+    ("数", "shu4"): "sou3",
+    ("假", "jia3"): "gaa2",
+    ("假", "jia4"): "gaa3",
+    ("干", "gan4"): "gon3",
+    ("干", "gan1"): "gon1",
+    ("分", "fen1"): "fan1",
+    ("分", "fen4"): "fan6",
+    ("还", "hai2"): "waan4",
+    ("好", "hao3"): "hou2",
+    ("好", "hao4"): "hou3",
+    ("乐", "yue4"): "ngok6",
+    ("乐", "le4"): "lok6",
+    ("便宜", "pian2yi5"): "pin4 ji4",
+    ("地", "de5"): "dei6",
+    ("的", "de5"): "dik1",
+    ("了", "le5"): "liu5",
+    ("得", "dei3"): "dak1",
+    ("得", "de5"): "dak1",
+    ("只", "zhi3"): "zi2",
+    ("教", "jiao1"): "gaau3",
+}
+
+CURATED_HSK1_EXAMPLES: dict[str, dict[str, str]] = {
+    "有一些": {
+        "hanzi": "我有一些朋友。",
+        "pinyin": "wǒ yǒu yì xiē péng you",
+        "english": "I have a few friends.",
+    },
+    "有时": {
+        "hanzi": "我有时喝茶，有时喝咖啡。",
+        "pinyin": "wǒ yǒu shí hē chá yǒu shí hē kā fēi",
+        "english": "Sometimes I drink tea, sometimes I drink coffee.",
+    },
+    "地": {
+        "hanzi": "大家高兴地回家了。",
+        "pinyin": "dà jiā gāo xìng de huí jiā le",
+        "english": "Everyone happily went home.",
+    },
+    "干": {
+        "hanzi": "你在干什么呢？",
+        "pinyin": "nǐ zài gàn shén me ne",
+        "english": "What are you doing?",
+    },
+    "子": {
+        "hanzi": "桌子上有一个杯子。",
+        "pinyin": "zhuō zi shàng yǒu yí ge bēi zi",
+        "english": "There is a cup on the table.",
+    },
+}
+
+
+def parse_rime_jyutping_dict(path: Path) -> dict[str, str]:
+    mapping: dict[str, tuple[str, float]] = {}
+    in_body = False
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if line == "...":
+                in_body = True
+                continue
+            if not in_body or not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            word, jyut = parts[0].strip(), parts[1].strip()
+            weight_str = parts[2].strip() if len(parts) >= 3 else ""
+            if not weight_str:
+                w = 100.0
+            elif weight_str.endswith("%"):
+                try:
+                    w = float(weight_str[:-1])
+                except ValueError:
+                    w = 0.0
+            else:
+                try:
+                    w = float(weight_str)
+                except ValueError:
+                    w = 0.0
+            if word not in mapping or w > mapping[word][1]:
+                mapping[word] = (jyut, w)
+    return {k: v[0] for k, v in mapping.items()}
+
+
+def load_jyutping_dicts() -> tuple[dict[str, str], dict[str, str]]:
+    words_map = parse_rime_jyutping_dict(CACHE_DIR / "jyut6ping3.words.dict.yaml")
+    chars_map = parse_rime_jyutping_dict(CACHE_DIR / "jyut6ping3.chars.dict.yaml")
+    return words_map, chars_map
+
+
+def lookup_cantonese_jyutping(
+    simp: str,
+    trad: str | None,
+    num_pinyin: str,
+    words_map: dict[str, str],
+    chars_map: dict[str, str],
+) -> str | None:
+    norm_pin = num_pinyin.lower().replace(" ", "")
+    if (simp, norm_pin) in JYUTPING_OVERRIDES:
+        return JYUTPING_OVERRIDES[(simp, norm_pin)]
+
+    candidates: list[str] = []
+    for form in (trad, simp):
+        if form:
+            hk_form = form.translate(TRAD_HK_VARIANT_TABLE)
+            if hk_form not in candidates:
+                candidates.append(hk_form)
+            if form not in candidates:
+                candidates.append(form)
+
+    for cand in candidates:
+        if cand in words_map:
+            return words_map[cand]
+
+    # Longest-match segmentation fallback, then char-by-char
+    target = candidates[0] if candidates else simp
+    out: list[str] = []
+    i = 0
+    n = len(target)
+    while i < n:
+        matched = False
+        for length in range(min(4, n - i), 1, -1):
+            sub = target[i : i + length]
+            if sub in words_map:
+                out.append(words_map[sub])
+                i += length
+                matched = True
+                break
+        if matched:
+            continue
+        ch = target[i]
+        if ch in chars_map:
+            out.append(chars_map[ch])
+        else:
+            return None
+        i += 1
+    return " ".join(out) if out else None
+
+
+def strip_pinyin_tones(text: str) -> str:
+    tone_table = str.maketrans(
+        "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ",
+        "aaaaeeeeiiiioooouuuuüüüü",
+    )
+    return text.lower().translate(tone_table)
+
+
+def find_level_matched_example(
+    simp: str,
+    mandarin_pinyin: str,
+    target_hsk_level: int,
+    sentences_by_level: dict[int, list[dict]],
+) -> dict | None:
+    lvl_sents = sentences_by_level.get(target_hsk_level, [])
+    if target_hsk_level == 1 and simp in CURATED_HSK1_EXAMPLES:
+        return dict(CURATED_HSK1_EXAMPLES[simp])
+
+    pin_tokens = [p for p in mandarin_pinyin.lower().split() if p]
+    pin_base = [strip_pinyin_tones(p) for p in pin_tokens if p != "r"]
+    simp_alt = simp + "儿" if not simp.endswith("儿") else simp.rstrip("儿")
+
+    def score_sentence(sent: dict) -> tuple[int, int, int]:
+        zh = sent.get("chinese", "")
+        non_trivial = 0 if len(zh) > len(simp) + 1 else 1
+        comma_penalty = zh.count("，") + zh.count("；")
+        return (non_trivial, comma_penalty, len(zh))
+
+    def token_pinyin_compatible(tok: dict) -> bool:
+        if len(simp) != 1 or not pin_tokens:
+            return True
+        tok_pin = (tok.get("pinyin") or "").lower().strip()
+        if not tok_pin:
+            return True
+        if simp == "得":
+            return strip_pinyin_tones(tok_pin) == "de"
+        return tok_pin == pin_tokens[0]
+
+    # Tier 1: Exact token match at the exact HSK level
+    tier1: list[dict] = []
+    for sent in lvl_sents:
+        tokens = sent.get("tokens") or []
+        for tok in tokens:
+            w = tok.get("word", "")
+            if (w == simp or w == simp_alt) and token_pinyin_compatible(tok):
+                tier1.append(sent)
+                break
+
+    chosen = None
+    if tier1:
+        chosen = min(tier1, key=score_sentence)
+    else:
+        # Tier 2: Substring fallback; exact tone check for 1-char words (except 差),
+        # tone-sandhi-tolerant base-syllable check for multi-char words
+        tier2: list[dict] = []
+        for sent in lvl_sents:
+            zh = sent.get("chinese", "")
+            if simp not in zh:
+                continue
+            sent_pin_raw = (sent.get("pinyin") or "").lower().split()
+            sent_pin_base = [strip_pinyin_tones(p) for p in sent_pin_raw]
+            sent_pin_joined = "".join(sent_pin_base)
+            if len(simp) == 1 and simp != "差":
+                if pin_tokens and not all(pt in sent_pin_raw for pt in pin_tokens):
+                    continue
+            else:
+                if pin_base and not all(
+                    pb in sent_pin_base
+                    or any(sp.startswith(pb) for sp in sent_pin_base)
+                    or pb.rstrip("5") in sent_pin_joined
+                    for pb in pin_base
+                ):
+                    continue
+            tier2.append(sent)
+        if tier2:
+            chosen = min(tier2, key=score_sentence)
+
+    if not chosen:
+        return None
+
+    en_text = (chosen.get("translation") or {}).get("en", "")
+    audio_rel = (chosen.get("audio") or {}).get("normal")
+    ex = {
+        "hanzi": chosen["chinese"],
+        "pinyin": chosen.get("pinyin", ""),
+        "english": en_text,
+    }
+    if audio_rel:
+        ex["audioUrl"] = SENTENCE_AUDIO_BASE + audio_rel
+    return ex
+
+
 def gap_audio_filename(hanzi: str) -> str:
     digest = hashlib.sha1(hanzi.encode("utf-8")).hexdigest()[:12]
     return f"w-{digest}.mp3"
 
 
 async def generate_gap_audio(missing_words: list[str]) -> dict[str, str]:
-    import edge_tts
-
     GAP_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     url_map: dict[str, str] = {}
     to_generate: list[tuple[str, Path, str]] = []
@@ -499,6 +761,8 @@ async def generate_gap_audio(missing_words: list[str]) -> dict[str, str]:
     if not to_generate:
         print("All gap audio files already cached.")
         return url_map
+
+    import edge_tts
 
     print(f"Generating {len(to_generate)} missing Mandarin word MP3s with edge-tts (zh-CN-XiaoxiaoNeural)...")
     sem = asyncio.Semaphore(4)
@@ -621,6 +885,12 @@ def main():
             needed_gap_words.append(simp)
 
     gap_audio_map = asyncio.run(generate_gap_audio(needed_gap_words))
+    words_jyut_map, chars_jyut_map = load_jyutping_dicts()
+    sentences_by_level: dict[int, list[dict]] = {}
+    for sent in sentences:
+        lvl = sent.get("hsk_level")
+        if isinstance(lvl, int):
+            sentences_by_level.setdefault(lvl, []).append(sent)
 
     def resolve_word_audio(hanzi: str) -> str:
         if hanzi in audio_cmn_set:
@@ -640,12 +910,15 @@ def main():
         pos_codes = entry.get("p", [])
         grammar = POS_EN.get(pos_codes[0], "Word") if pos_codes else "Word"
         bridge = classify_bridge(simp, trad)
+        jyutping = lookup_cantonese_jyutping(simp, trad, num_pinyin, words_jyut_map, chars_jyut_map)
+        example = find_level_matched_example(simp, pinyin, hsk_level, sentences_by_level)
         card = {
             "id": f"{deck_id}-{idx:04d}",
             "deckId": deck_id,
             "hanzi": simp,
             "traditional": trad if trad != simp else undefined_or_none(None),
             "pinyin": pinyin,
+            "cantoneseJyutping": jyutping,
             "english": english,
             "german": german,
             "grammar": grammar,
@@ -654,6 +927,7 @@ def main():
             "mode": "vocab",
             "audioUrl": resolve_word_audio(simp),
             "cantoneseBridge": bridge,
+            "exampleSentence": example,
         }
         if simp in BRIDGE_NOTE_EN_MAP:
             card["bridgeNote"] = BRIDGE_NOTE_EN_MAP[simp]
@@ -682,27 +956,38 @@ def main():
         form = pick_primary_form(entry)
         trad = form.get("t", hanzi)
         trans = form.get("i", {})
+        pinyin = trans.get("y", "")
+        num_pinyin = trans.get("n", "")
         en_meanings = form.get("m", [])
         english = format_english_gloss(hanzi, en_meanings)
-        german = lookup_german(hanzi, trans.get("n", ""), hd, en_meanings)
+        german = lookup_german(hanzi, num_pinyin, hd, en_meanings)
         pos_codes = entry.get("p", [])
         grammar = POS_EN.get(pos_codes[0], "Word") if pos_codes else "Word"
+        lvl_tags = [int(t[1:]) for t in entry.get("l", []) if t.startswith("n") and t[1:].isdigit()]
+        true_hsk = min(lvl_tags) if lvl_tags else 1
+        ex_level = true_hsk if true_hsk in (1, 2) else 1
+        jyutping = lookup_cantonese_jyutping(hanzi, trad, num_pinyin, words_jyut_map, chars_jyut_map)
+        example = find_level_matched_example(hanzi, pinyin, ex_level, sentences_by_level)
         card = {
             "id": f"bridge-{i+1:03d}",
             "deckId": "cantonese-bridge",
             "hanzi": hanzi,
-            "pinyin": trans.get("y", ""),
+            "pinyin": pinyin,
             "english": english,
             "german": german,
             "grammar": grammar,
             "level": "Bridge",
-            "hskLevel": 1,
+            "hskLevel": true_hsk if true_hsk in (1, 2) else 1,
             "mode": "vocab",
             "audioUrl": resolve_word_audio(hanzi),
             "cantoneseBridge": kind,
             "bridgeNote": en_note,
             "bridgeNoteDe": de_note,
         }
+        if jyutping:
+            card["cantoneseJyutping"] = jyutping
+        if example:
+            card["exampleSentence"] = example
         if trad and trad != hanzi:
             card["traditional"] = trad
         bridge_cards.append(card)

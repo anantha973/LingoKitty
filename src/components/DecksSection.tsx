@@ -501,6 +501,11 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                         <span className="text-xs font-semibold text-[#8C7568]">
                           {card.pinyin}
                         </span>
+                        {card.cantoneseJyutping && (
+                          <span className="text-[11px] font-semibold text-[#A18879]">
+                            · 粵 {card.cantoneseJyutping}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs sm:text-sm font-semibold text-[#6B5344] truncate">
                         {meaning}
