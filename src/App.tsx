@@ -7,11 +7,13 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   AppSection,
   CardSrsState,
+  DailyStudyRecord,
   Deck,
   DeckIllustrationType,
   DeckTheme,
   Flashcard,
   PlacementResult,
+  RatingKey,
   ReviewRating,
   SessionModeFilter,
   StudyDirection,
@@ -118,17 +120,218 @@ function loadMigratedSettings(): UserSettings {
   };
 }
 
+const RATING_KEYS: RatingKey[] = ['1', '2', '3', '4', '5'];
+
+function getLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function addLocalDays(date: Date, deltaDays: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + deltaDays);
+}
+
+function diffCalendarDays(earlierKey: string, laterKey: string): number {
+  const [ey, em, ed] = earlierKey.split('-').map(Number);
+  const [ly, lm, ld] = laterKey.split('-').map(Number);
+  if (!ey || !em || !ed || !ly || !lm || !ld) return 0;
+  const earlierUtc = Date.UTC(ey, em - 1, ed);
+  const laterUtc = Date.UTC(ly, lm - 1, ld);
+  return Math.round((laterUtc - earlierUtc) / 86400_000);
+}
+
+function reviewsToIntensity(reviewed: number): number {
+  if (reviewed <= 0) return 0;
+  if (reviewed <= 9) return 1;
+  if (reviewed <= 24) return 2;
+  return 3;
+}
+
+function buildActivityGrid(
+  dailyHistory: Record<string, DailyStudyRecord>,
+  now: Date = new Date()
+): number[][] {
+  const dayMon0 = (now.getDay() + 6) % 7;
+  const currentWeekSunday = addLocalDays(now, 6 - dayMon0);
+  const startMonday = addLocalDays(currentWeekSunday, -27);
+
+  const grid: number[][] = [];
+  for (let week = 0; week < 4; week++) {
+    const row: number[] = [];
+    for (let day = 0; day < 7; day++) {
+      const cellDate = addLocalDays(startMonday, week * 7 + day);
+      const key = getLocalDateKey(cellDate);
+      row.push(reviewsToIntensity(dailyHistory[key]?.reviewed ?? 0));
+    }
+    grid.push(row);
+  }
+  return grid;
+}
+
+function computeWeeklyAccuracy(
+  dailyHistory: Record<string, DailyStudyRecord>,
+  todayCorrect: number,
+  todayLearned: number,
+  now: Date = new Date()
+): number {
+  let reviewed7d = 0;
+  let correct7d = 0;
+  for (let i = 0; i < 7; i++) {
+    const key = getLocalDateKey(addLocalDays(now, -i));
+    const rec = dailyHistory[key];
+    if (rec) {
+      reviewed7d += rec.reviewed || 0;
+      correct7d += rec.correct || 0;
+    }
+  }
+  if (reviewed7d > 0) {
+    return Math.round((correct7d / reviewed7d) * 100);
+  }
+  if (todayLearned > 0) {
+    return Math.round((todayCorrect / todayLearned) * 100);
+  }
+  return 0;
+}
+
+function normalizeRatingCounts(
+  raw?: Partial<Record<RatingKey, number>>
+): Record<RatingKey, number> {
+  const normalized = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 } as Record<RatingKey, number>;
+  if (!raw) return normalized;
+  for (const key of RATING_KEYS) {
+    const value = raw[key];
+    normalized[key] = typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+  }
+  return normalized;
+}
+
+function countDueSrsCards(
+  srsMap: Record<string, CardSrsState>,
+  now: Date = new Date()
+): number {
+  const nowMs = now.getTime();
+  const dueCardIds = new Set<string>();
+  for (const [key, state] of Object.entries(srsMap)) {
+    if (!state || state.reviewCount <= 0 || state.mastered) continue;
+    const dueMs = new Date(state.dueAt).getTime();
+    if (!Number.isNaN(dueMs) && dueMs <= nowMs) {
+      dueCardIds.add(key.split('::')[0]);
+    }
+  }
+  return dueCardIds.size;
+}
+
+function syncStatsForToday(
+  raw: StudyStats,
+  now: Date = new Date(),
+  srsDueCount = 0
+): StudyStats {
+  const todayKey = getLocalDateKey(now);
+  const dailyHistory: Record<string, DailyStudyRecord> = {
+    ...(raw.dailyHistory ?? {}),
+  };
+  const ratingCounts = normalizeRatingCounts(raw.ratingCounts);
+  const historyTotal = Object.values(dailyHistory).reduce(
+    (sum, rec) => sum + (rec?.reviewed || 0),
+    0
+  );
+  const ratingTotal = RATING_KEYS.reduce((sum, key) => sum + ratingCounts[key], 0);
+  let totalReviews = Math.max(
+    typeof raw.totalReviews === 'number' && Number.isFinite(raw.totalReviews)
+      ? raw.totalReviews
+      : 0,
+    historyTotal,
+    ratingTotal
+  );
+
+  let effectiveLastDate = raw.lastStudyDate;
+  let streakDays = raw.streakDays || 0;
+  let todayLearned = raw.todayLearned || 0;
+  let todayCorrect = raw.todayCorrect || 0;
+  let todayWrong = raw.todayWrong || 0;
+  let dueToday =
+    typeof raw.dueToday === 'number' && Number.isFinite(raw.dueToday)
+      ? raw.dueToday
+      : Math.max(25, srsDueCount);
+
+  // Backward compatibility: preserve an in-progress session stored before lastStudyDate existed
+  if (!effectiveLastDate && Object.keys(dailyHistory).length === 0 && todayLearned > 0) {
+    dailyHistory[todayKey] = {
+      reviewed: todayLearned,
+      correct: todayCorrect,
+      wrong: todayWrong,
+    };
+    effectiveLastDate = todayKey;
+    streakDays = Math.max(1, streakDays);
+    totalReviews = Math.max(totalReviews, todayLearned);
+  }
+
+  if (effectiveLastDate && effectiveLastDate !== todayKey) {
+    todayLearned = 0;
+    todayCorrect = 0;
+    todayWrong = 0;
+    dueToday = Math.max(25, srsDueCount);
+
+    const dayGap = diffCalendarDays(effectiveLastDate, todayKey);
+    if (dayGap > 1 || dayGap < 0) {
+      streakDays = 0;
+    }
+  } else if (!effectiveLastDate) {
+    todayLearned = 0;
+    todayCorrect = 0;
+    todayWrong = 0;
+    streakDays = 0;
+    dueToday = Math.max(25, srsDueCount, dueToday);
+  } else if (effectiveLastDate === todayKey && todayLearned > 0 && !dailyHistory[todayKey]) {
+    dailyHistory[todayKey] = {
+      reviewed: todayLearned,
+      correct: todayCorrect,
+      wrong: todayWrong,
+    };
+  }
+
+  const activityGrid = buildActivityGrid(dailyHistory, now);
+  const weeklyAccuracy = computeWeeklyAccuracy(
+    dailyHistory,
+    todayCorrect,
+    todayLearned,
+    now
+  );
+
+  return {
+    ...INITIAL_STATS,
+    ...raw,
+    streakDays,
+    weeklyAccuracy,
+    todayLearned,
+    todayCorrect,
+    todayWrong,
+    dueToday,
+    activityGrid,
+    lastStudyDate: effectiveLastDate,
+    totalReviews,
+    dailyHistory,
+    ratingCounts,
+  };
+}
+
+function loadMergedStats(srsMap: Record<string, CardSrsState>): StudyStats {
+  const saved = loadFromStorage<StudyStats>(STORAGE_KEYS.STATS, INITIAL_STATS);
+  const dueCount = countDueSrsCards(srsMap);
+  return syncStatsForToday(saved, new Date(), dueCount);
+}
+
 export default function App() {
   const [activeSection, setActiveSection] = useState<AppSection>('home');
   const [decks, setDecks] = useState<Deck[]>(() => loadMergedDecks());
   const [cards, setCards] = useState<Flashcard[]>(() => loadMergedCards());
   const [settings, setSettings] = useState<UserSettings>(() => loadMigratedSettings());
-  const [stats, setStats] = useState<StudyStats>(() =>
-    loadFromStorage(STORAGE_KEYS.STATS, INITIAL_STATS)
-  );
   const [srsMap, setSrsMap] = useState<Record<string, CardSrsState>>(() =>
     loadFromStorage(STORAGE_KEYS.SRS, {})
   );
+  const [stats, setStats] = useState<StudyStats>(() => loadMergedStats(srsMap));
   const [placement, setPlacement] = useState<PlacementResult>(() =>
     loadFromStorage(STORAGE_KEYS.PLACEMENT, INITIAL_PLACEMENT)
   );
@@ -267,10 +470,14 @@ export default function App() {
       const norm = normalizeRatingKey(rating) ?? '1';
       const ratingNum = Number(norm);
       const targetCard = cards.find((c) => c.id === cardId);
+      const now = new Date();
+      const todayKey = getLocalDateKey(now);
+      const yesterdayKey = getLocalDateKey(addLocalDays(now, -1));
+      const dueCount = countDueSrsCards(srsMap, now);
 
       setSrsMap((prev) => {
         const current = getCardSrsForDirection(prev, cardId, direction);
-        const updated = computeNextSrsState(current, norm, targetCard);
+        const updated = computeNextSrsState(current, norm, targetCard, now);
         const key = getSrsStateKey(cardId, direction);
         return { ...prev, [key]: updated };
       });
@@ -288,24 +495,68 @@ export default function App() {
       );
 
       setStats((prev) => {
+        const synced = syncStatsForToday(prev, now, dueCount);
         const isCorrect = ratingNum >= 3;
-        const nextTodayLearned = prev.todayLearned + 1;
-        const nextTodayCorrect = isCorrect ? prev.todayCorrect + 1 : prev.todayCorrect;
-        const nextTodayWrong = !isCorrect ? prev.todayWrong + 1 : prev.todayWrong;
-        const nextDueToday = Math.max(0, prev.dueToday - 1);
-        const nextAccuracy = Math.round((nextTodayCorrect / nextTodayLearned) * 100);
+        const nextTodayLearned = synced.todayLearned + 1;
+        const nextTodayCorrect = synced.todayCorrect + (isCorrect ? 1 : 0);
+        const nextTodayWrong = synced.todayWrong + (isCorrect ? 0 : 1);
+        const nextDueToday = Math.max(0, synced.dueToday - 1);
+        const nextTotalReviews = (synced.totalReviews ?? 0) + 1;
+
+        const prevCounts = normalizeRatingCounts(synced.ratingCounts);
+        const nextRatingCounts: Record<RatingKey, number> = {
+          ...prevCounts,
+          [norm]: prevCounts[norm] + 1,
+        };
+
+        const prevTodayRecord = synced.dailyHistory?.[todayKey] ?? {
+          reviewed: 0,
+          correct: 0,
+          wrong: 0,
+        };
+        const nextDailyHistory: Record<string, DailyStudyRecord> = {
+          ...(synced.dailyHistory ?? {}),
+          [todayKey]: {
+            reviewed: prevTodayRecord.reviewed + 1,
+            correct: prevTodayRecord.correct + (isCorrect ? 1 : 0),
+            wrong: prevTodayRecord.wrong + (isCorrect ? 0 : 1),
+          },
+        };
+
+        let nextStreakDays: number;
+        if (synced.lastStudyDate === todayKey) {
+          nextStreakDays = Math.max(1, synced.streakDays);
+        } else if (synced.lastStudyDate === yesterdayKey) {
+          nextStreakDays = synced.streakDays + 1;
+        } else {
+          nextStreakDays = 1;
+        }
+
+        const nextActivityGrid = buildActivityGrid(nextDailyHistory, now);
+        const nextWeeklyAccuracy = computeWeeklyAccuracy(
+          nextDailyHistory,
+          nextTodayCorrect,
+          nextTodayLearned,
+          now
+        );
 
         return {
-          ...prev,
+          ...synced,
+          streakDays: nextStreakDays,
+          lastStudyDate: todayKey,
           todayLearned: nextTodayLearned,
           todayCorrect: nextTodayCorrect,
           todayWrong: nextTodayWrong,
           dueToday: nextDueToday,
-          weeklyAccuracy: nextAccuracy,
+          totalReviews: nextTotalReviews,
+          ratingCounts: nextRatingCounts,
+          dailyHistory: nextDailyHistory,
+          activityGrid: nextActivityGrid,
+          weeklyAccuracy: nextWeeklyAccuracy,
         };
       });
     },
-    [cards]
+    [cards, srsMap]
   );
 
   const handleCompletePlacement = useCallback(
@@ -456,6 +707,7 @@ export default function App() {
             decks={decks}
             cards={cards}
             stats={stats}
+            srsMap={srsMap}
             uiLanguage={uiLang}
           />
         )}

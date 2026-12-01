@@ -133,6 +133,12 @@ export interface UserSettings {
   themeAccent: 'pink' | 'sage' | 'cream' | 'lavender';
 }
 
+export interface DailyStudyRecord {
+  reviewed: number;
+  correct: number;
+  wrong: number;
+}
+
 export interface StudyStats {
   streakDays: number;
   weeklyAccuracy: number;
@@ -142,6 +148,10 @@ export interface StudyStats {
   dueToday: number;
   // 4 weeks x 7 days (Mo-So), intensity 0 to 3
   activityGrid: number[][];
+  lastStudyDate?: string;
+  totalReviews?: number;
+  dailyHistory?: Record<string, DailyStudyRecord>;
+  ratingCounts?: Record<RatingKey, number>;
 }
 
 export type AppSection = 'home' | 'study' | 'decks' | 'progress' | 'settings';

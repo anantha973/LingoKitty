@@ -35,6 +35,7 @@ import {
   getSupportedModesForCard,
   normalizeStudyDirection,
 } from '../utils/confidenceLoopEngine';
+import { getCardProgressSummary } from '../utils/srsEngine';
 
 interface DecksSectionProps {
   decks: Deck[];
@@ -192,7 +193,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
   const renderDeckDetailView = (deck: Deck) => {
     const total = activeDeckCards.length;
     const learned = activeDeckCards.filter(
-      (c) => c.learned || srsMap[c.id]?.mastered
+      (c) => getCardProgressSummary(srsMap, c).confident
     ).length;
     const masteryPct = total > 0 ? Math.round((learned / total) * 100) : 0;
 
@@ -319,7 +320,9 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
             <div className="w-full h-2.5 rounded-full bg-[#FFFDF9] border border-[#E6D7C8]/70 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${progressFill}`}
-                style={{ width: `${total > 0 ? Math.max(4, masteryPct) : 0}%` }}
+                style={{
+                  width: `${masteryPct > 0 ? Math.max(6, masteryPct) : 0}%`,
+                }}
               />
             </div>
           </div>
@@ -468,7 +471,8 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
           ) : (
             <div className="max-h-[420px] sm:max-h-[500px] overflow-y-auto divide-y divide-[#EFE4D8] pr-0.5">
               {visibleCards.map((card) => {
-                const isCardLearned = Boolean(card.learned || srsMap[card.id]?.mastered);
+                const cardSummary = getCardProgressSummary(srsMap, card);
+                const isCardLearned = cardSummary.confident;
                 const isThisPlaying = playingCardId === card.id && (isSpeaking || isLoadingAudio);
                 const meaning = card.english || card.german;
                 return (
@@ -512,12 +516,16 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                       </p>
                     </div>
 
-                    {isCardLearned && (
+                    {isCardLearned ? (
                       <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E3ECD6] border border-[#C3D3B0] text-[11px] font-bold text-[#3F5232]">
                         <CheckCircle2 className="w-3 h-3" />
                         <span className="hidden sm:inline">{t.learnedBadge}</span>
                       </span>
-                    )}
+                    ) : cardSummary.practiced ? (
+                      <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-[#F3E9DC] border border-[#DFCFC0] text-[11px] font-bold text-[#6B5344] tabular-nums">
+                        {cardSummary.confidenceBucket}/5
+                      </span>
+                    ) : null}
                   </div>
                 );
               })}
@@ -607,7 +615,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
               const deckCards = cards.filter((c) => c.deckId === deck.id);
               const total = deckCards.length;
               const learned = deckCards.filter(
-                (c) => c.learned || srsMap[c.id]?.mastered
+                (c) => getCardProgressSummary(srsMap, c).confident
               ).length;
               const progressPct = total > 0 ? Math.round((learned / total) * 100) : 0;
 
@@ -696,7 +704,9 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                     <div className="w-full h-2 rounded-full bg-[#F8F1E7] border border-[#E9D8C8]/60 overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-300 ${progressFill}`}
-                        style={{ width: `${total > 0 ? Math.max(8, progressPct) : 0}%` }}
+                        style={{
+                          width: `${progressPct > 0 ? Math.max(6, progressPct) : 0}%`,
+                        }}
                       />
                     </div>
 

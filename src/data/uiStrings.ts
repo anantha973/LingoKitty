@@ -201,25 +201,65 @@ export function getUiStrings(lang: UiLanguage = 'en') {
     progress: {
       title: isEn ? 'Progress' : 'Fortschritt',
       subtitle: isEn
-        ? 'Your current study streak, accuracy and learned cards'
-        : 'Deine aktuelle Lernserie, Genauigkeit und gelernte Karten',
+        ? 'Your current study streak, accuracy and practiced cards'
+        : 'Deine aktuelle Lernserie, Genauigkeit und geübte Karten',
       daySingular: isEn ? 'Day' : 'Tag',
       dayPlural: isEn ? 'Days' : 'Tage',
       streakLabel: isEn ? 'Study Streak' : 'Lernserie',
       cardsLearned: isEn ? 'Cards Learned' : 'Karten gelernt',
-      accuracy: isEn ? 'Accuracy' : 'Genauigkeit',
-      weeklyActivity: isEn ? 'Weekly Activity' : 'Wöchentliche Aktivität',
+      cardsPracticed: isEn ? 'Cards Practiced' : 'Karten geübt',
+      confidentSub: (n: number) =>
+        isEn ? `${n} confident` : `${n} sicher`,
+      accuracy: isEn ? 'Weekly Accuracy' : 'Wochen-Genauigkeit',
+      weeklyActivity: isEn ? '4-Week Activity' : '4-Wochen-Aktivität',
+      lessLabel: isEn ? 'Less' : 'Weniger',
+      moreLabel: isEn ? 'More' : 'Mehr',
+      reviewsWord: (n: number) =>
+        isEn
+          ? `${n} ${n === 1 ? 'review' : 'reviews'}`
+          : `${n} ${n === 1 ? 'Antwort' : 'Antworten'}`,
       weekdays: isEn
         ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
         : ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
       correctWord: isEn ? 'Correct' : 'Richtig',
-      learnedToday: isEn ? 'Studied' : 'Gelernt',
+      learnedToday: isEn ? 'Studied Today' : 'Heute gelernt',
       wrongToday: isEn ? 'Wrong' : 'Falsch',
+      confidenceBreakdownTitle: isEn
+        ? 'Confidence Ratings Breakdown'
+        : 'Übersicht der Vertrauensstufen',
+      totalRatingsLogged: (n: number) =>
+        isEn
+          ? `${n} ${n === 1 ? 'rating' : 'ratings'} logged`
+          : `${n} ${n === 1 ? 'Bewertung' : 'Bewertungen'} erfasst`,
+      tierCardsCount: (n: number) =>
+        isEn ? `${n} ${n === 1 ? 'card' : 'cards'}` : `${n} ${n === 1 ? 'Karte' : 'Karten'}`,
+      tierTapsLogged: (n: number) =>
+        isEn ? `${n} logged` : `${n}× gewählt`,
+      newUnseenLabel: isEn ? 'New / Unseen' : 'Neu / Ungesehen',
+      ratingTiers: isEn
+        ? [
+            { key: '1' as const, label: '1 · Again' },
+            { key: '2' as const, label: '2 · Hard' },
+            { key: '3' as const, label: '3 · Okay' },
+            { key: '4' as const, label: '4 · Good' },
+            { key: '5' as const, label: '5 · Easy' },
+          ]
+        : [
+            { key: '1' as const, label: '1 · Nochmal' },
+            { key: '2' as const, label: '2 · Schwer' },
+            { key: '3' as const, label: '3 · Geht' },
+            { key: '4' as const, label: '4 · Gut' },
+            { key: '5' as const, label: '5 · Sofort' },
+          ],
       byMode: isEn ? 'Progress by Mode' : 'Fortschritt nach Lernmodus',
       byDeck: isEn ? 'Progress by Deck' : 'Fortschritt nach Deck',
       vocab: isEn ? 'Vocab' : 'Vokabeln',
       writing: isEn ? 'Writing' : 'Schreibübung',
       listening: isEn ? 'Listening' : 'Hörübung',
+      practicedSummary: (p: number, c: number, total: number) =>
+        isEn
+          ? `${p} practiced · ${c} confident of ${total} cards.`
+          : `${p} geübt · ${c} sicher von ${total} Karten.`,
       masteredSummary: (l: number, t: number) =>
         isEn
           ? `${l} of ${t} cards mastered.`

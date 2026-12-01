@@ -3,6 +3,7 @@ import {
   ConfidenceRating,
   Flashcard,
   PlacementResult,
+  RatingKey,
   ReviewRating,
   StudyDirection,
 } from '../types';
@@ -36,6 +37,98 @@ export function getCardSrsForDirection(
 ): CardSrsState {
   const key = getSrsStateKey(cardId, direction);
   return srsMap[key] || createDefaultSrsState(key);
+}
+
+export interface BestCardSrs {
+  reviewCount: number;
+  confidence: ConfidenceRating;
+  mastered: boolean;
+  lastReviewedAt: string | null;
+  lastRating?: RatingKey;
+  zhToEn: CardSrsState;
+  enToZh: CardSrsState;
+}
+
+export function getBestCardSrs(
+  srsMap: Record<string, CardSrsState | undefined>,
+  cardId: string
+): BestCardSrs {
+  const zhToEn = getCardSrsForDirection(srsMap, cardId, 'zh-to-en');
+  const enToZh = getCardSrsForDirection(srsMap, cardId, 'en-to-zh');
+  const reviewCount = (zhToEn.reviewCount || 0) + (enToZh.reviewCount || 0);
+  const confidence = Math.max(
+    zhToEn.confidence || 0,
+    enToZh.confidence || 0
+  ) as ConfidenceRating;
+  const mastered = Boolean(zhToEn.mastered || enToZh.mastered);
+
+  let lastReviewedAt: string | null = null;
+  let lastRating: RatingKey | undefined = zhToEn.lastRating ?? enToZh.lastRating;
+  if (zhToEn.lastReviewedAt && enToZh.lastReviewedAt) {
+    if (zhToEn.lastReviewedAt >= enToZh.lastReviewedAt) {
+      lastReviewedAt = zhToEn.lastReviewedAt;
+      lastRating = zhToEn.lastRating ?? enToZh.lastRating;
+    } else {
+      lastReviewedAt = enToZh.lastReviewedAt;
+      lastRating = enToZh.lastRating ?? zhToEn.lastRating;
+    }
+  } else if (zhToEn.lastReviewedAt) {
+    lastReviewedAt = zhToEn.lastReviewedAt;
+    lastRating = zhToEn.lastRating;
+  } else if (enToZh.lastReviewedAt) {
+    lastReviewedAt = enToZh.lastReviewedAt;
+    lastRating = enToZh.lastRating;
+  }
+
+  return {
+    reviewCount,
+    confidence,
+    mastered,
+    lastReviewedAt,
+    lastRating,
+    zhToEn,
+    enToZh,
+  };
+}
+
+export interface CardProgressSummary {
+  practiced: boolean;
+  confident: boolean;
+  confidenceBucket: ConfidenceRating;
+  reviewCount: number;
+}
+
+export function getCardProgressSummary(
+  srsMap: Record<string, CardSrsState | undefined>,
+  card: Pick<Flashcard, 'id' | 'lastRating' | 'learned'>
+): CardProgressSummary {
+  const st = getBestCardSrs(srsMap, card.id);
+  const cardNormRating = normalizeRatingKey(card.lastRating);
+  const cardConf = cardNormRating ? ratingToConfidence(cardNormRating) : 0;
+
+  const hasSrsHistory = st.reviewCount > 0;
+  const confidenceBucket = (
+    hasSrsHistory
+      ? st.confidence
+      : cardConf > 0
+      ? cardConf
+      : card.learned
+      ? 4
+      : 0
+  ) as ConfidenceRating;
+
+  const practiced =
+    hasSrsHistory || Boolean(card.lastRating) || Boolean(card.learned);
+  const confident = hasSrsHistory
+    ? st.mastered || st.confidence >= 4
+    : Boolean(card.learned) || cardConf >= 4;
+
+  return {
+    practiced,
+    confident,
+    confidenceBucket,
+    reviewCount: st.reviewCount,
+  };
 }
 
 export function confidenceToEase(confidence: ConfidenceRating): number {

@@ -107,4 +107,14 @@ export const INITIAL_STATS: StudyStats = {
     [0, 0, 0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0, 0, 0],
   ],
+  lastStudyDate: undefined,
+  totalReviews: 0,
+  dailyHistory: {},
+  ratingCounts: {
+    '1': 0,
+    '2': 0,
+    '3': 0,
+    '4': 0,
+    '5': 0,
+  },
 };

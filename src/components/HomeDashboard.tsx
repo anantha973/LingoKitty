@@ -26,6 +26,7 @@ import {
 } from './KawaiiIllustrations';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
 import { getUiStrings } from '../data/uiStrings';
+import { getCardProgressSummary } from '../utils/srsEngine';
 
 interface HomeDashboardProps {
   decks: Deck[];
@@ -243,7 +244,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               const deckCards = cards.filter((c) => c.deckId === deck.id);
               const total = deckCards.length;
               const learned = deckCards.filter(
-                (c) => c.learned || srsMap[c.id]?.mastered
+                (c) => getCardProgressSummary(srsMap, c).confident
               ).length;
               const progressPct = total > 0 ? Math.round((learned / total) * 100) : 0;
 
@@ -282,7 +283,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     <div className={`w-full h-2 rounded-full overflow-hidden ${barTrack}`}>
                       <div
                         className={`h-full rounded-full transition-all duration-300 ${barFill}`}
-                        style={{ width: `${Math.max(8, progressPct)}%` }}
+                        style={{
+                          width: `${progressPct > 0 ? Math.max(6, progressPct) : 0}%`,
+                        }}
                       />
                     </div>
                   </div>
