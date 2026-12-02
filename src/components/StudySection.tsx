@@ -121,6 +121,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
   const dragHintRightRef = useRef<HTMLDivElement>(null);
   const isFlingingRef = useRef(false);
   const flingTimerRef = useRef<number | null>(null);
+  const wheelCooldownRef = useRef(0);
   const touchTrackRef = useRef<{
     id: number;
     startY: number;
@@ -1114,6 +1115,29 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           touchTrackRef.current = null;
                           resetDragTransform();
                         }}
+                        onWheel={(e) => {
+                          if (!isRevealed || !hasAnyDetail) return;
+                          if (Math.abs(e.deltaY) <= 10) return;
+                          const now = performance.now();
+                          if (now < wheelCooldownRef.current) return;
+
+                          const scrollEl = cardSurfaceRef.current?.querySelector(
+                            '[data-card-scroll="true"]'
+                          ) as HTMLElement | null;
+
+                          if (e.deltaY > 10 && revealStage === 1) {
+                            wheelCooldownRef.current = now + 260;
+                            handleRevealDetails('pointer');
+                          } else if (
+                            e.deltaY < -10 &&
+                            revealStage >= 2 &&
+                            (!scrollEl || scrollEl.scrollTop <= 2)
+                          ) {
+                            wheelCooldownRef.current = now + 260;
+                            setLastInputMode('pointer');
+                            setRevealStage(1);
+                          }
+                        }}
                         className={`card-tap-clean relative overflow-hidden touch-pan-y rounded-3xl border-2 p-4 sm:p-6 h-[416px] sm:h-[460px] flex flex-col transition-[background-color,border-color] duration-200 ease-out shadow-xs ${cardSurfaceClass}`}
                       >
                         {/* Directional Drag Edge Hints (pure DOM opacity/transform updates) */}
@@ -1189,18 +1213,28 @@ export const StudySection: React.FC<StudySectionProps> = ({
                               advanceCardDisclosure('pointer');
                             }}
                           >
-                            {/* Prompt zone: 100% centered before reveal -> glides & shrinks to top 38–40% */}
+                            {/* Prompt zone: 100% centered before reveal -> compact top anchor on reveal */}
                             <div
                               data-revealed={isRevealed ? 'true' : undefined}
                               data-instant={isInstantInput ? 'true' : undefined}
                               className={`prompt-stage min-h-0 flex flex-col items-center justify-center text-center ${
-                                isRevealed ? 'pt-1 pb-2' : 'pt-2 pb-6'
+                                !isRevealed
+                                  ? 'flex-1 pt-2 pb-6'
+                                  : revealStage >= 2
+                                  ? 'shrink-0 pt-0.5 pb-1.5'
+                                  : 'basis-[38%] shrink-0 pt-1 pb-2'
                               }`}
                             >
                               {isChineseFront ? (
                                 <>
                                   <p
-                                    data-compact={isRevealed ? 'true' : undefined}
+                                    data-compact={
+                                      !isRevealed
+                                        ? undefined
+                                        : revealStage >= 2
+                                        ? 'stage2'
+                                        : 'true'
+                                    }
                                     data-instant={isInstantInput ? 'true' : undefined}
                                     className="prompt-hanzi font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-none"
                                   >
@@ -1303,26 +1337,25 @@ export const StudySection: React.FC<StudySectionProps> = ({
                               )}
                             </div>
 
-                            {/* Lower 60% answer stage: unfolds smoothly after 1st tap */}
-                            <div
-                              data-revealed={isRevealed ? 'true' : undefined}
-                              data-instant={isInstantInput ? 'true' : undefined}
-                              className="answer-stage min-h-0 flex flex-col items-center"
-                            >
-                              {isRevealed && (
-                                <>
+                            {/* Lower answer stage: unfolds cleanly on GPU after 1st tap */}
+                            {isRevealed && (
+                              <div
+                                data-revealed="true"
+                                data-instant={isInstantInput ? 'true' : undefined}
+                                className="answer-stage flex-1 min-h-0 flex flex-col items-center overflow-hidden"
+                              >
+                                <div
+                                  aria-hidden="true"
+                                  className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
+                                />
+                                <div
+                                  data-card-scroll="true"
+                                  className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-2.5 pb-1"
+                                >
                                   <div
-                                    aria-hidden="true"
-                                    className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
-                                  />
-                                  <div
-                                    data-card-scroll="true"
-                                    className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3 pb-1"
+                                    data-instant={isInstantInput ? 'true' : undefined}
+                                    className="card-reveal-enter my-auto w-full flex flex-col items-center text-center"
                                   >
-                                    <div
-                                      data-instant={isInstantInput ? 'true' : undefined}
-                                      className="card-reveal-enter my-auto w-full flex flex-col items-center text-center"
-                                    >
                                       {isChineseFront ? (
                                         <>
                                           <p
@@ -1402,11 +1435,10 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       {renderStage2Details()}
                                     </div>
                                   </div>
-                                </>
+                                </div>
                               )}
                             </div>
-                          </div>
-                        )}
+                          )}
 
                         {/* MODE 2: WRITING PRACTICE — Open stationery prompt & 40/60 staged reveal */}
                         {effectiveMode === 'writing' && (
@@ -1503,8 +1535,14 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                 }}
                                 className="card-reveal-enter flex-1 min-h-0 flex flex-col cursor-pointer select-none"
                               >
-                                {/* Top 40% compact answer prompt */}
-                                <div className="basis-[40%] min-h-0 flex flex-col items-center justify-center pt-1 pb-2 text-center">
+                                {/* Top compact answer prompt */}
+                                <div
+                                  className={`min-h-0 flex flex-col items-center justify-center text-center ${
+                                    revealStage >= 2
+                                      ? 'shrink-0 pt-0.5 pb-1.5'
+                                      : 'basis-[40%] shrink-0 pt-1 pb-2'
+                                  }`}
+                                >
                                   <p className="text-xs font-semibold text-[#8C7568]">
                                     {primaryMeaning}
                                   </p>
@@ -1560,10 +1598,10 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
                                 />
 
-                                {/* Bottom 60% comparison + Stage 2 details */}
+                                {/* Bottom comparison + Stage 2 details */}
                                 <div
                                   data-card-scroll="true"
-                                  className="basis-[60%] min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3 pb-1"
+                                  className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-2.5 pb-1"
                                 >
                                   <div className="my-auto w-full flex flex-col items-center">
                                     {writingSubmitted && writingInput.trim().length > 0 ? (
@@ -1688,8 +1726,14 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                 data-instant={isInstantInput ? 'true' : undefined}
                                 className="card-reveal-enter flex-1 min-h-0 flex flex-col"
                               >
-                                {/* Top 40% Mandarin transcript */}
-                                <div className="basis-[40%] min-h-0 flex flex-col items-center justify-center pt-1 pb-2 text-center">
+                                {/* Top Mandarin transcript */}
+                                <div
+                                  className={`min-h-0 flex flex-col items-center justify-center text-center ${
+                                    revealStage >= 2
+                                      ? 'shrink-0 pt-0.5 pb-1.5'
+                                      : 'basis-[40%] shrink-0 pt-1 pb-2'
+                                  }`}
+                                >
                                   <p className="font-chinese text-2xl sm:text-3xl font-bold text-[#49352D] leading-snug">
                                     {currentCard.hanzi}
                                   </p>
@@ -1742,10 +1786,10 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
                                 />
 
-                                {/* Bottom 60% meaning + Stage 2 details */}
+                                {/* Bottom meaning + Stage 2 details */}
                                 <div
                                   data-card-scroll="true"
-                                  className="basis-[60%] min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3 pb-1"
+                                  className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-2.5 pb-1"
                                 >
                                   <div className="my-auto w-full flex flex-col items-center text-center">
                                     <p

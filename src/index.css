@@ -262,26 +262,28 @@
   -webkit-user-select: none;
 }
 
-/* Smooth 40/60 split choreography: centered front -> compact top 40% + spacious bottom 60% */
-.prompt-stage {
-  flex-basis: 100%;
-  transition:
-    flex-basis 240ms var(--ease-out),
-    padding 240ms var(--ease-out);
+/* Smooth GPU-only 40/60 split choreography: centered front -> compact top prompt + spacious bottom details */
+@keyframes promptDockIn {
+  from {
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .prompt-stage[data-revealed="true"] {
-  flex-basis: 38%;
+  animation: promptDockIn 220ms var(--ease-out) both;
 }
 
 .prompt-stage[data-instant="true"] {
-  transition-duration: 0ms;
+  animation: none;
 }
 
 .prompt-hanzi {
   transform: scale(1);
   transform-origin: center center;
-  transition: transform 240ms var(--ease-out);
+  transition: transform 220ms var(--ease-out);
   will-change: transform;
 }
 
@@ -289,26 +291,31 @@
   transform: scale(0.72);
 }
 
+.prompt-hanzi[data-compact="stage2"] {
+  transform: scale(0.64);
+}
+
 .prompt-hanzi[data-instant="true"] {
   transition-duration: 0ms;
 }
 
-.answer-stage {
-  flex-basis: 0%;
-  opacity: 0;
-  overflow: hidden;
-  transition:
-    flex-basis 240ms var(--ease-out),
-    opacity 190ms var(--ease-out);
+@keyframes answerStageIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .answer-stage[data-revealed="true"] {
-  flex-basis: 62%;
-  opacity: 1;
+  animation: answerStageIn 200ms var(--ease-out) both;
 }
 
 .answer-stage[data-instant="true"] {
-  transition-duration: 0ms;
+  animation: none;
 }
 
 /* ============================================================
@@ -678,16 +685,22 @@
     transition-duration: 0ms;
   }
 
-  .prompt-stage,
-  .prompt-stage[data-revealed="true"],
+  .prompt-stage[data-revealed="true"] {
+    animation: none;
+  }
+
   .prompt-hanzi,
-  .prompt-hanzi[data-compact="true"] {
+  .prompt-hanzi[data-compact="true"],
+  .prompt-hanzi[data-compact="stage2"] {
     transition: none;
   }
 
-  .answer-stage,
   .answer-stage[data-revealed="true"] {
-    transition: opacity 150ms ease;
+    animation: reducedFadeIn 150ms ease both;
+  }
+
+  .answer-stage[data-instant="true"] {
+    animation: none;
   }
 }
 
