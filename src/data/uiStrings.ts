@@ -84,7 +84,9 @@ export function getUiStrings(lang: UiLanguage = 'en') {
       cantoneseDiffShort: isEn ? 'Cantonese ≠' : 'Kant. ≠',
       pinyinLabel: 'Pinyin',
       cantoneseLabel: isEn ? 'Cantonese:' : 'Kantonesisch:',
+      cantoneseInlineLabel: isEn ? 'Cantonese' : 'Kantonesisch',
       exampleLabel: isEn ? 'Example' : 'Beispiel',
+      notesChip: isEn ? 'Notes' : 'Hinweis',
       playExampleLabel: isEn ? 'Play example sentence' : 'Beispielsatz abspielen',
       on: isEn ? 'On' : 'An',
       off: isEn ? 'Off' : 'Aus',
@@ -112,10 +114,14 @@ export function getUiStrings(lang: UiLanguage = 'en') {
       tapToRevealZh: isEn
         ? 'Tap card or swipe up for Chinese'
         : 'Tippen oder nach oben wischen für Chinesisch',
+      tapToRevealListen: isEn
+        ? 'Tap card or swipe up to reveal'
+        : 'Tippen oder nach oben wischen',
       tapAgainGerman: isEn
         ? 'Tap or swipe up for German'
         : 'Tippen oder wischen für Deutsch',
       showGermanBtn: isEn ? 'German' : 'Deutsch',
+      germanHintBtn: isEn ? 'German hint' : 'Deutscher Hinweis',
       germanSecondaryLabel: isEn ? 'German (secondary):' : 'Deutsch (Sekundär):',
       swipeSkip: isEn ? 'Skip →' : 'Weiter →',
       swipeBack: isEn ? '← Previous' : '← Zurück',

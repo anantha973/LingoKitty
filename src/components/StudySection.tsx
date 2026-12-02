@@ -41,10 +41,6 @@ import {
   makeModeItemId,
   normalizeStudyDirection,
 } from '../utils/confidenceLoopEngine';
-import {
-  SakuraBranchCorner,
-  SmallSakuraFlower,
-} from './KawaiiIllustrations';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
 import { getUiStrings } from '../data/uiStrings';
 import {
@@ -72,6 +68,8 @@ interface StudyQueueItem {
   card: Flashcard;
   mode: StudyMode;
 }
+
+type CardDetailTab = 'example' | 'notes' | 'german';
 
 function normalizeHanziForCheck(value: string): string {
   return value
@@ -104,7 +102,8 @@ export const StudySection: React.FC<StudySectionProps> = ({
   const activeDirection = normalizeStudyDirection(settings.defaultDirection);
   const [activeModeFilter, setActiveModeFilter] = useState<SessionModeFilter>(initialModeFilter);
   const [isRevealed, setIsRevealed] = useState(false);
-  const [showGerman, setShowGerman] = useState(false);
+  const [activeDetail, setActiveDetail] = useState<CardDetailTab | null>(null);
+  const [showFrontGermanHint, setShowFrontGermanHint] = useState(false);
   const [isShuffled, setIsShuffled] = useState(false);
   const [slowAudio, setSlowAudio] = useState(false);
   const [writingInput, setWritingInput] = useState('');
@@ -258,6 +257,8 @@ export const StudySection: React.FC<StudySectionProps> = ({
       )
     );
     setIsRevealed(false);
+    setActiveDetail(null);
+    setShowFrontGermanHint(false);
     setWritingInput('');
     setWritingSubmitted(false);
     setCardHistory([]);
@@ -290,7 +291,8 @@ export const StudySection: React.FC<StudySectionProps> = ({
   // Reset per-card UI and prefetch next card's audio
   useEffect(() => {
     setIsRevealed(false);
-    setShowGerman(false);
+    setActiveDetail(null);
+    setShowFrontGermanHint(false);
     setWritingInput('');
     setWritingSubmitted(false);
     stopSpeech();
@@ -332,46 +334,6 @@ export const StudySection: React.FC<StudySectionProps> = ({
       audioUrl: ex.audioUrl,
       slow: slowAudio,
     });
-  };
-
-  const renderExampleSentenceBox = (
-    ex: Flashcard['exampleSentence']
-  ) => {
-    if (!ex) return null;
-    return (
-      <div className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#E6D7C8] text-left">
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C7568]">
-            {t.exampleLabel}
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              playExampleSentence(ex);
-            }}
-            aria-label={t.playExampleLabel}
-            title={t.playExampleLabel}
-            className="pressable-sm w-6 h-6 rounded-full bg-[#FAD7DC]/75 hover:bg-[#F4B5BE] text-[#49352D] flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <Volume2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        <p className="font-chinese text-sm sm:text-base font-bold text-[#49352D] leading-snug">
-          {ex.hanzi}
-        </p>
-        {ex.pinyin && (
-          <p className="text-[11px] sm:text-xs font-semibold text-[#8C7568] mt-0.5 leading-snug">
-            {ex.pinyin}
-          </p>
-        )}
-        {ex.english && (
-          <p className="text-xs font-semibold text-[#6B5344] mt-0.5 leading-snug">
-            {ex.english}
-          </p>
-        )}
-      </div>
-    );
   };
 
   const handleSelectModeFilter = (mode: SessionModeFilter) => {
@@ -459,19 +421,15 @@ export const StudySection: React.FC<StudySectionProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCard, isRevealed, loopState.phase, settings.defaultDirection]);
 
-  const renderCardIllustration = (card: Flashcard) => {
-    const mascot =
-      card.cantoneseBridge === 'non_cognate' || card.cantoneseBridge === 'false_friend'
-        ? 'sweetheartKitty'
-        : 'readerKitty';
-    return (
-      <AnimatedMascotScene
-        mascot={mascot}
-        className="w-18 h-16 sm:w-24 sm:h-20"
-        showAccents={isRevealed}
-        idleMotion="breathe"
-      />
-    );
+  const getCornerMascot = (card: Flashcard, mode: StudyMode) => {
+    if (mode === 'writing') return 'artistKitty' as const;
+    if (mode === 'listening') {
+      return slowAudio ? ('singingRain' as const) : ('musicMakers' as const);
+    }
+    return card.cantoneseBridge === 'non_cognate' ||
+      card.cantoneseBridge === 'false_friend'
+      ? ('sweetheartKitty' as const)
+      : ('readerKitty' as const);
   };
 
   const getModeMeta = (mode: StudyMode) => {
@@ -479,19 +437,22 @@ export const StudySection: React.FC<StudySectionProps> = ({
       case 'vocab':
         return {
           label: t.badgeVocab,
-          badgeBg: 'bg-[#FAD7DC] border-[#F0BFC7] text-[#49352D]',
+          iconColor: 'text-[#C86D7A]',
+          hairlineColor: 'border-[#E6D7C8]/75',
           icon: BookOpen,
         };
       case 'writing':
         return {
           label: t.badgeWriting,
-          badgeBg: 'bg-[#E3ECD6] border-[#C5D4B3] text-[#49352D]',
+          iconColor: 'text-[#6A8158]',
+          hairlineColor: 'border-[#D2DEC6]/85',
           icon: Pencil,
         };
       case 'listening':
         return {
           label: t.badgeListening,
-          badgeBg: 'bg-[#F6DCE8] border-[#E8C2D5] text-[#49352D]',
+          iconColor: 'text-[#A4678E]',
+          hairlineColor: 'border-[#E6C9D8]/80',
           icon: Headphones,
         };
     }
@@ -813,13 +774,186 @@ export const StudySection: React.FC<StudySectionProps> = ({
                     (settings.uiLanguage === 'de' && currentCard.bridgeNoteDe) ||
                     currentCard.bridgeNote;
 
+                  const hasExampleDetail = Boolean(currentCard.exampleSentence);
+                  const hasNotesDetail = Boolean(bridgeNoteText);
+                  const hasGermanDetail = Boolean(secondaryGerman);
+                  const firstAvailableDetail: CardDetailTab | null = hasExampleDetail
+                    ? 'example'
+                    : hasNotesDetail
+                    ? 'notes'
+                    : hasGermanDetail
+                    ? 'german'
+                    : null;
+
+                  const toggleDetailTab = (
+                    tab: CardDetailTab,
+                    modality: 'pointer' | 'keyboard' = 'pointer'
+                  ) => {
+                    setLastInputMode(modality);
+                    setActiveDetail((prev) => (prev === tab ? null : tab));
+                  };
+
                   const advanceCardDisclosure = (modality: 'pointer' | 'keyboard' = 'pointer') => {
                     if (!isRevealed) {
                       handleRevealAnswer(modality);
-                    } else if (!showGerman && secondaryGerman) {
+                    } else if (activeDetail === null && firstAvailableDetail) {
                       setLastInputMode(modality);
-                      setShowGerman(true);
+                      setActiveDetail(firstAvailableDetail);
                     }
+                  };
+
+                  const renderDetailDisclosure = () => {
+                    if (!hasExampleDetail && !hasNotesDetail && !hasGermanDetail) {
+                      return null;
+                    }
+
+                    const chipBase =
+                      'pressable-sm min-h-[34px] px-3 py-1 rounded-full border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap';
+                    const chipInactive =
+                      'bg-transparent border-[#DFCFC0] text-[#6B5344] hover:bg-[#EFE5D8]/60 hover:text-[#49352D]';
+                    const chipActive =
+                      'bg-[#49352D] border-[#49352D] text-[#FFFDF9]';
+
+                    return (
+                      <div
+                        className="mt-4 w-full max-w-md mx-auto flex flex-col items-center"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-center flex-wrap gap-1.5">
+                          {hasExampleDetail && (
+                            <button
+                              type="button"
+                              aria-expanded={activeDetail === 'example'}
+                              onClick={() => toggleDetailTab('example', 'pointer')}
+                              className={`${chipBase} ${
+                                activeDetail === 'example' ? chipActive : chipInactive
+                              }`}
+                            >
+                              <span>{t.exampleLabel}</span>
+                            </button>
+                          )}
+
+                          {hasNotesDetail && (
+                            <button
+                              type="button"
+                              aria-expanded={activeDetail === 'notes'}
+                              onClick={() => toggleDetailTab('notes', 'pointer')}
+                              className={`${chipBase} ${
+                                activeDetail === 'notes' ? chipActive : chipInactive
+                              }`}
+                            >
+                              {isDivergent && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    activeDetail === 'notes'
+                                      ? 'bg-[#F5C58A]'
+                                      : 'bg-[#C9813A]'
+                                  }`}
+                                />
+                              )}
+                              <span>{t.notesChip}</span>
+                            </button>
+                          )}
+
+                          {hasGermanDetail && (
+                            <button
+                              type="button"
+                              aria-expanded={activeDetail === 'german'}
+                              onClick={() => toggleDetailTab('german', 'pointer')}
+                              className={`${chipBase} ${
+                                activeDetail === 'german' ? chipActive : chipInactive
+                              }`}
+                            >
+                              <span>{t.showGermanBtn}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Open-stationery hairline drawers — zero nested boxes */}
+                        {hasExampleDetail && currentCard.exampleSentence && (
+                          <CollapsibleRow
+                            open={activeDetail === 'example'}
+                            instant={isInstantInput}
+                            className="w-full"
+                          >
+                            <div
+                              className={`mt-3 pt-3 border-t ${modeMeta.hairlineColor} w-full text-center px-1`}
+                            >
+                              <div className="flex items-center justify-center gap-2">
+                                <p className="font-chinese text-sm sm:text-base font-bold text-[#49352D] leading-snug select-all">
+                                  {currentCard.exampleSentence.hanzi}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (currentCard.exampleSentence) {
+                                      playExampleSentence(currentCard.exampleSentence);
+                                    }
+                                  }}
+                                  aria-label={t.playExampleLabel}
+                                  title={t.playExampleLabel}
+                                  className="pressable-sm w-8 h-8 rounded-full bg-[#FAD7DC]/75 hover:bg-[#F4B5BE] text-[#49352D] flex items-center justify-center cursor-pointer shrink-0"
+                                >
+                                  <Volume2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              {currentCard.exampleSentence.pinyin && (
+                                <p className="text-xs font-medium text-[#8C7568] mt-1 leading-snug">
+                                  {currentCard.exampleSentence.pinyin}
+                                </p>
+                              )}
+                              {currentCard.exampleSentence.english && (
+                                <p className="text-xs sm:text-[13px] font-semibold text-[#5E473B] mt-0.5 leading-snug">
+                                  {currentCard.exampleSentence.english}
+                                </p>
+                              )}
+                            </div>
+                          </CollapsibleRow>
+                        )}
+
+                        {hasNotesDetail && bridgeNoteText && (
+                          <CollapsibleRow
+                            open={activeDetail === 'notes'}
+                            instant={isInstantInput}
+                            className="w-full"
+                          >
+                            <div
+                              className={`mt-3 pt-3 border-t ${modeMeta.hairlineColor} w-full text-center px-2`}
+                            >
+                              {isDivergent && (
+                                <p className="text-[11px] font-bold text-[#9A5D24] mb-0.5">
+                                  {t.cantoneseDiff}
+                                </p>
+                              )}
+                              <p className="text-xs sm:text-[13px] font-semibold text-[#5E473B] leading-relaxed">
+                                {bridgeNoteText}
+                              </p>
+                            </div>
+                          </CollapsibleRow>
+                        )}
+
+                        {hasGermanDetail && secondaryGerman && (
+                          <CollapsibleRow
+                            open={activeDetail === 'german'}
+                            instant={isInstantInput}
+                            className="w-full"
+                          >
+                            <div
+                              className={`mt-3 pt-3 border-t ${modeMeta.hairlineColor} w-full text-center px-2`}
+                            >
+                              <p className="text-sm sm:text-base font-semibold text-[#5E473B]">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#9C877B] mr-1.5">
+                                  DE
+                                </span>
+                                {secondaryGerman}
+                              </p>
+                            </div>
+                          </CollapsibleRow>
+                        )}
+                      </div>
+                    );
                   };
 
                   const hideDragHints = () => {
@@ -1031,38 +1165,39 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           {t.swipeSkip}
                         </div>
 
-                        <div className="pointer-events-none absolute top-2 right-2.5 opacity-90">
-                          <SakuraBranchCorner className="w-7 h-5 sm:w-8 sm:h-6" />
-                        </div>
-
-                        <div className="pointer-events-none absolute bottom-2.5 left-2.5 opacity-80">
-                          <SmallSakuraFlower className="w-5 h-5 sm:w-6 sm:h-6" />
-                        </div>
-
-                        {/* Single-Row In-Card Top Bar */}
-                        <div className="relative z-10 shrink-0 flex items-center justify-between gap-1.5 flex-nowrap mr-7">
-                          <div className="flex items-center gap-1.5 min-w-0 flex-nowrap">
-                            <div
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 ${modeMeta.badgeBg}`}
-                            >
-                              <ModeIcon className="w-3.5 h-3.5 shrink-0" />
-                              <span>{modeMeta.label}</span>
-                            </div>
-
+                        {/* Quiet Stationery Top Strip (edge-to-edge, zero badge clutter) */}
+                        <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 flex-nowrap">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-nowrap text-[11px] sm:text-xs font-bold text-[#8C7568]">
+                            <ModeIcon className={`w-3.5 h-3.5 shrink-0 ${modeMeta.iconColor}`} />
+                            <span className="whitespace-nowrap">{modeMeta.label}</span>
                             {isDivergent && (
-                              <span className="px-2 py-1 rounded-full bg-[#FBE7D3] border border-[#E5BE96] text-[10px] sm:text-[11px] font-bold text-[#6B421C] whitespace-nowrap shrink-0">
-                                {t.cantoneseDiffShort}
-                              </span>
+                              <>
+                                <span aria-hidden="true" className="text-[#C7B4A5]">
+                                  ·
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[#9A5D24] whitespace-nowrap shrink-0">
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-1.5 h-1.5 rounded-full bg-[#C9813A]"
+                                  />
+                                  <span>{t.cantoneseDiffShort}</span>
+                                </span>
+                              </>
                             )}
                           </div>
 
-                          {effectiveMode === 'vocab' && (
+                          {(effectiveMode === 'vocab' || effectiveMode === 'writing') && (
                             <button
+                              type="button"
                               onClick={() => {
                                 setLastInputMode('pointer');
                                 onTogglePinyin();
                               }}
-                              className="pressable-sm text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-lg bg-[#FFF9F1]/90 border border-[#E6D7C8] text-[#6B5344] hover:text-[#49352D] cursor-pointer whitespace-nowrap shrink-0"
+                              className={`pressable-sm min-h-[34px] -my-1 px-2.5 rounded-lg text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                                settings.showPinyin
+                                  ? 'text-[#6B5344] hover:bg-[#EFE5D8]/65 hover:text-[#49352D]'
+                                  : 'text-[#9C877B] hover:bg-[#EFE5D8]/65 hover:text-[#6B5344]'
+                              }`}
                               title={t.pinyinLabel}
                             >
                               {t.pinyinLabel}: {settings.showPinyin ? t.on : t.off}
@@ -1070,7 +1205,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           )}
                         </div>
 
-                        {/* MODE 1: VOCABULARY — Anchored upper prompt + stable scrollable reveal zone */}
+                        {/* MODE 1: VOCABULARY — Open stationery with anchored prompt & hairline reveal */}
                         {effectiveMode === 'vocab' && (
                           <div
                             className="relative z-10 flex-1 min-h-0 flex flex-col cursor-pointer select-none"
@@ -1079,23 +1214,23 @@ export const StudySection: React.FC<StudySectionProps> = ({
                               advanceCardDisclosure('pointer');
                             }}
                           >
-                            {/* Upper section: stays anchored at top with zero vertical shift on reveal */}
-                            <div className="shrink-0 flex flex-col items-center justify-center pt-2.5 pb-2.5 border-b border-[#E6D7C8]/60 text-center">
+                            {/* Upper prompt anchor — zero vertical shift on reveal */}
+                            <div className="shrink-0 flex flex-col items-center justify-center pt-5 sm:pt-6 pb-4 text-center">
                               {isChineseFront ? (
                                 <>
-                                  <p className="font-chinese text-4xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-tight select-all">
+                                  <p className="font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-none select-all">
                                     {currentCard.hanzi}
                                   </p>
                                   {currentCard.traditional &&
                                     currentCard.traditional !== currentCard.hanzi && (
-                                      <p className="mt-1 text-xs font-semibold text-[#8C7568]">
+                                      <p className="mt-1.5 text-xs font-medium text-[#968074]">
                                         {t.traditionalLabel}{' '}
                                         <span className="font-chinese">
                                           {currentCard.traditional}
                                         </span>
                                       </p>
                                     )}
-                                  <div className="mt-2.5 min-h-[36px] flex items-center justify-center gap-2.5 flex-wrap">
+                                  <div className="mt-3.5 min-h-[40px] flex items-center justify-center gap-2.5 flex-wrap">
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -1103,7 +1238,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                         playCurrentMandarin();
                                       }}
                                       aria-label="Play pronunciation"
-                                      className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                                      className={`pressable-sm w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
                                         isSpeaking
                                           ? 'bg-[#E98F9C] text-white scale-105'
                                           : 'bg-[#FAD7DC]/80 text-[#49352D] hover:bg-[#F4B5BE]'
@@ -1126,12 +1261,13 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       open={settings.showPinyin}
                                       instant={isInstantInput}
                                     >
-                                      <div className="pt-1.5">
-                                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FBF3E8] border border-[#E8D5BE] text-[11px] font-bold text-[#6B5344]">
-                                          <span className="text-[#8C7568]">{t.cantoneseLabel}</span>
-                                          <span>{currentCard.cantoneseJyutping}</span>
-                                        </div>
-                                      </div>
+                                      <p className="pt-1.5 text-xs font-medium text-[#968074]">
+                                        {t.cantoneseInlineLabel}{' '}
+                                        <span aria-hidden="true">·</span>{' '}
+                                        <span className="font-semibold text-[#6B5344]">
+                                          {currentCard.cantoneseJyutping}
+                                        </span>
+                                      </p>
                                     </CollapsibleRow>
                                   )}
                                 </>
@@ -1141,7 +1277,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                     {primaryMeaning}
                                   </p>
                                   {(currentCard.level || currentCard.grammar) && (
-                                    <p className="text-xs font-semibold text-[#8C7568] mt-1">
+                                    <p className="text-xs font-medium text-[#8C7568] mt-1.5">
                                       {currentCard.level}
                                       {currentCard.grammar ? ` · ${currentCard.grammar}` : ''}
                                     </p>
@@ -1150,49 +1286,54 @@ export const StudySection: React.FC<StudySectionProps> = ({
                               )}
                             </div>
 
-                            {/* Lower section: fixed-stage scrollable reveal zone (zero height jump for 1–5 buttons) */}
+                            {/* Subtle stationery hairline divider */}
+                            <div
+                              aria-hidden="true"
+                              className={`shrink-0 w-full max-w-sm mx-auto border-t transition-opacity duration-200 ${
+                                isRevealed
+                                  ? `${modeMeta.hairlineColor} opacity-100`
+                                  : 'border-[#E6D7C8]/50 opacity-55'
+                              }`}
+                            />
+
+                            {/* Lower answer stage — meaning-first open stationery + disclosure chips */}
                             <div
                               data-card-scroll="true"
-                              className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-2.5 pb-1"
+                              className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-4 pb-2"
                             >
                               {!isRevealed ? (
-                                <div className="my-auto flex flex-col items-center gap-1 opacity-65">
-                                  <p className="text-xs font-semibold text-[#8C7568]">
+                                <div className="my-auto pb-2 flex flex-col items-center">
+                                  <p className="text-xs font-medium text-[#9C877B]">
                                     {isChineseFront ? t.tapToRevealEn : t.tapToRevealZh}
                                   </p>
                                 </div>
                               ) : (
                                 <div
                                   data-instant={isInstantInput ? 'true' : undefined}
-                                  className="card-reveal-enter my-auto w-full flex flex-col items-center gap-2"
+                                  className="card-reveal-enter my-auto w-full flex flex-col items-center text-center"
                                 >
                                   {isChineseFront ? (
-                                    <div className="px-4 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#CEDBC0] w-full text-center">
-                                      <p className="text-xl sm:text-2xl font-bold text-[#49352D] leading-snug">
+                                    <>
+                                      <p className="text-2xl sm:text-[26px] font-bold text-[#49352D] leading-snug px-2">
                                         {primaryMeaning}
                                       </p>
                                       {(currentCard.level || currentCard.grammar) && (
-                                        <p className="text-xs font-semibold text-[#8C7568] mt-0.5">
+                                        <p className="mt-1 text-xs font-medium text-[#8C7568]">
                                           {currentCard.level}
                                           {currentCard.grammar
                                             ? ` · ${currentCard.grammar}`
                                             : ''}
                                         </p>
                                       )}
-                                      {bridgeNoteText && (
-                                        <p className="text-xs font-bold text-[#8A5A2B] mt-1.5">
-                                          {bridgeNoteText}
-                                        </p>
-                                      )}
-                                    </div>
+                                    </>
                                   ) : (
-                                    <div className="px-4 py-3 rounded-2xl bg-[#FFFDF9]/90 border border-[#CEDBC0] w-full text-center">
+                                    <>
                                       <p className="font-chinese text-4xl sm:text-5xl font-bold text-[#49352D] leading-tight select-all">
                                         {currentCard.hanzi}
                                       </p>
                                       {currentCard.traditional &&
                                         currentCard.traditional !== currentCard.hanzi && (
-                                          <p className="mt-1 text-xs font-semibold text-[#8C7568]">
+                                          <p className="mt-1 text-xs font-medium text-[#968074]">
                                             {t.traditionalLabel}{' '}
                                             <span className="font-chinese">
                                               {currentCard.traditional}
@@ -1207,7 +1348,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                             playCurrentMandarin();
                                           }}
                                           aria-label="Play pronunciation"
-                                          className={`pressable-sm w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
+                                          className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                                             isSpeaking
                                               ? 'bg-[#E98F9C] text-white scale-105'
                                               : 'bg-[#FAD7DC]/80 text-[#49352D] hover:bg-[#F4B5BE]'
@@ -1224,413 +1365,393 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                         </span>
                                       </div>
                                       {currentCard.cantoneseJyutping && (
-                                        <p className="mt-1 text-xs font-bold text-[#8C7568]">
-                                          {t.cantoneseLabel}{' '}
-                                          <span className="text-[#6B5344]">
+                                        <p className="mt-1 text-xs font-medium text-[#968074]">
+                                          {t.cantoneseInlineLabel}{' '}
+                                          <span aria-hidden="true">·</span>{' '}
+                                          <span className="font-semibold text-[#6B5344]">
                                             {currentCard.cantoneseJyutping}
                                           </span>
                                         </p>
                                       )}
-                                      {bridgeNoteText && (
-                                        <p className="text-xs font-bold text-[#8A5A2B] mt-1.5">
-                                          {bridgeNoteText}
-                                        </p>
-                                      )}
-                                    </div>
+                                    </>
                                   )}
 
-                                  {renderExampleSentenceBox(currentCard.exampleSentence)}
-
-                                  {/* Secondary back: German smooth progressive disclosure */}
-                                  {secondaryGerman && (
-                                    <div className="w-full flex flex-col items-center">
-                                      <CollapsibleRow
-                                        open={!showGerman}
-                                        instant={isInstantInput}
-                                        className="w-full"
-                                      >
-                                        <div className="w-full flex items-center justify-between gap-2 px-1 pt-0.5">
-                                          <p className="text-xs font-medium text-[#8C7568]/75 italic truncate">
-                                            🇩🇪 {secondaryGerman}
-                                          </p>
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setLastInputMode('pointer');
-                                              setShowGerman(true);
-                                            }}
-                                            className="pressable-sm shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5EBE0]/90 hover:bg-[#EADFD2] border border-[#E0CFC0] text-[11px] font-bold text-[#6B5344] cursor-pointer"
-                                          >
-                                            <Eye className="w-3 h-3" />
-                                            <span>{t.showGermanBtn}</span>
-                                          </button>
-                                        </div>
-                                      </CollapsibleRow>
-                                      <CollapsibleRow
-                                        open={showGerman}
-                                        instant={isInstantInput}
-                                        className="w-full"
-                                      >
-                                        <div className="px-3.5 py-2 rounded-xl bg-[#F5EBE0]/70 border border-[#E0CFC0] w-full text-center">
-                                          <p className="text-xs sm:text-sm font-semibold text-[#6B5344]">
-                                            <span className="text-[11px] uppercase tracking-wide text-[#8C7568] mr-1">
-                                              🇩🇪 {t.showGermanBtn}:
-                                            </span>
-                                            {secondaryGerman}
-                                          </p>
-                                        </div>
-                                      </CollapsibleRow>
-                                    </div>
-                                  )}
+                                  {renderDetailDisclosure()}
                                 </div>
                               )}
                             </div>
                           </div>
                         )}
 
-                      {/* MODE 2: WRITING PRACTICE */}
-                      {effectiveMode === 'writing' && (
-                        <div
-                          data-card-scroll="true"
-                          className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar py-2 flex flex-col items-center text-center"
-                        >
-                          {!isRevealed ? (
-                            <form
-                              onSubmit={handleCheckWriting}
-                              className="my-auto w-full max-w-md mx-auto flex flex-col items-center"
-                            >
-                              <p className="text-2xl sm:text-3xl font-bold text-[#49352D]">
-                                {primaryMeaning}
-                              </p>
-                              <p className="text-xs font-semibold text-[#8C7568] mt-1">
-                                {currentCard.grammar || 'Word'} · {currentCard.level || 'HSK 1'}
-                                {settings.showPinyin ? ` · Pinyin: ${currentCard.pinyin}` : ''}
-                              </p>
-                              {secondaryGerman && (
-                                <div className="mt-2">
-                                  {showGerman ? (
-                                    <p className="text-xs font-semibold text-[#6B5344]">
-                                      🇩🇪 {secondaryGerman}
-                                    </p>
-                                  ) : (
+                        {/* MODE 2: WRITING PRACTICE — Open stationery prompt & inline comparison */}
+                        {effectiveMode === 'writing' && (
+                          <div className="relative z-10 flex-1 min-h-0 flex flex-col text-center">
+                            {!isRevealed ? (
+                              <div
+                                data-card-scroll="true"
+                                className="flex-1 min-h-0 overflow-y-auto no-scrollbar py-2 flex flex-col items-center"
+                              >
+                                <form
+                                  onSubmit={handleCheckWriting}
+                                  className="my-auto w-full max-w-sm mx-auto flex flex-col items-center pb-3"
+                                >
+                                  <p className="text-2xl sm:text-3xl font-bold text-[#49352D] leading-snug">
+                                    {primaryMeaning}
+                                  </p>
+                                  <p className="text-xs font-medium text-[#8C7568] mt-1.5">
+                                    {currentCard.level || 'HSK 1'} · {currentCard.grammar || 'Word'}
+                                    {settings.showPinyin ? ` · ${currentCard.pinyin}` : ''}
+                                  </p>
+                                  {secondaryGerman && (
+                                    <div className="mt-1.5 w-full flex flex-col items-center">
+                                      {!showFrontGermanHint && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setLastInputMode('pointer');
+                                            setShowFrontGermanHint(true);
+                                          }}
+                                          className="text-[11px] font-semibold text-[#8C7568] hover:text-[#49352D] cursor-pointer py-0.5"
+                                        >
+                                          {t.germanHintBtn}
+                                        </button>
+                                      )}
+                                      <CollapsibleRow
+                                        open={showFrontGermanHint}
+                                        instant={isInstantInput}
+                                      >
+                                        <p className="text-xs font-semibold text-[#6B5344] pt-0.5">
+                                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#9C877B] mr-1">
+                                            DE
+                                          </span>
+                                          {secondaryGerman}
+                                        </p>
+                                      </CollapsibleRow>
+                                    </div>
+                                  )}
+
+                                  <div className="mt-5 w-full relative">
+                                    <input
+                                      ref={writingInputRef}
+                                      type="text"
+                                      lang="zh-CN"
+                                      value={writingInput}
+                                      onChange={(e) => setWritingInput(e.target.value)}
+                                      placeholder={t.writingPlaceholder}
+                                      autoComplete="off"
+                                      autoCorrect="off"
+                                      autoCapitalize="off"
+                                      spellCheck={false}
+                                      className="w-full h-12 px-4 pr-16 rounded-2xl bg-[#FFFDF9]/90 border border-[#C5D4B3] focus:border-[#8FA47D] focus:outline-none font-chinese text-xl font-bold text-[#49352D] placeholder:font-sans placeholder:text-sm placeholder:font-medium placeholder:text-[#A39286] text-center"
+                                    />
+
+                                    <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                                      {writingInput && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setWritingInput('');
+                                            writingInputRef.current?.focus();
+                                          }}
+                                          aria-label="Clear"
+                                          className="w-7 h-7 rounded-full hover:bg-[#F2E9DF] flex items-center justify-center text-[#6B5344] cursor-pointer"
+                                        >
+                                          <X className="w-4 h-4" />
+                                        </button>
+                                      )}
+                                      <Keyboard className="w-4 h-4 text-[#9C877B]" aria-hidden="true" />
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="submit"
+                                    className="pressable mt-4 min-h-[42px] inline-flex items-center justify-center gap-2 px-7 py-2 rounded-full bg-[#8FA47D] hover:bg-[#7F946D] text-white font-bold text-sm shadow-2xs cursor-pointer"
+                                  >
+                                    <Check className="w-4 h-4 stroke-[2.6]" />
+                                    <span>{t.checkBtn}</span>
+                                  </button>
+                                </form>
+                              </div>
+                            ) : (
+                              <div
+                                data-instant={isInstantInput ? 'true' : undefined}
+                                className="card-reveal-enter flex-1 min-h-0 flex flex-col"
+                              >
+                                <div className="shrink-0 flex flex-col items-center pt-3 pb-3.5 text-center">
+                                  <p className="text-xs font-semibold text-[#8C7568]">
+                                    {primaryMeaning}
+                                  </p>
+                                  <p className="mt-1.5 font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-none select-all">
+                                    {currentCard.hanzi}
+                                  </p>
+                                  {currentCard.traditional &&
+                                    currentCard.traditional !== currentCard.hanzi && (
+                                      <p className="mt-1.5 text-xs font-medium text-[#968074]">
+                                        {t.traditionalLabel}{' '}
+                                        <span className="font-chinese">
+                                          {currentCard.traditional}
+                                        </span>
+                                      </p>
+                                    )}
+                                  <div className="mt-3 flex items-center justify-center gap-2.5">
                                     <button
                                       type="button"
-                                      onClick={() => setShowGerman(true)}
-                                      className="text-[11px] font-bold text-[#8C7568] hover:text-[#49352D] underline cursor-pointer"
+                                      onClick={() => playCurrentMandarin()}
+                                      aria-label="Mandarin audio"
+                                      className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                                        isSpeaking
+                                          ? 'bg-[#8FA47D] text-white scale-105'
+                                          : 'bg-[#DCE5D0] text-[#49352D] hover:bg-[#C9D6B8]'
+                                      }`}
                                     >
-                                      🇩🇪 {t.showGermanBtn}
+                                      {isLoadingAudio ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                      ) : (
+                                        <Volume2 className="w-4 h-4" />
+                                      )}
                                     </button>
+                                    <span className="text-lg sm:text-xl font-bold text-[#6B5344]">
+                                      {currentCard.pinyin}
+                                    </span>
+                                  </div>
+                                  {currentCard.cantoneseJyutping && (
+                                    <p className="mt-1 text-xs font-medium text-[#968074]">
+                                      {t.cantoneseInlineLabel}{' '}
+                                      <span aria-hidden="true">·</span>{' '}
+                                      <span className="font-semibold text-[#6B5344]">
+                                        {currentCard.cantoneseJyutping}
+                                      </span>
+                                    </p>
                                   )}
                                 </div>
-                              )}
 
-                              <div className="mt-5 w-full relative">
-                                <input
-                                  ref={writingInputRef}
-                                  type="text"
-                                  lang="zh-CN"
-                                  value={writingInput}
-                                  onChange={(e) => setWritingInput(e.target.value)}
-                                  placeholder={t.writingPlaceholder}
-                                  autoComplete="off"
-                                  autoCorrect="off"
-                                  autoCapitalize="off"
-                                  spellCheck={false}
-                                  className="w-full h-13 px-4 pr-20 rounded-2xl bg-[#FFFDF9] border-2 border-[#C5D4B3] focus:border-[#8FA47D] focus:outline-none font-chinese text-xl font-bold text-[#49352D] placeholder:font-sans placeholder:text-sm placeholder:font-semibold placeholder:text-[#A39286] text-center shadow-2xs"
+                                <div
+                                  aria-hidden="true"
+                                  className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
                                 />
 
-                                <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                                  {writingInput && (
+                                <div
+                                  data-card-scroll="true"
+                                  className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3.5 pb-2"
+                                >
+                                  <div className="my-auto w-full flex flex-col items-center">
+                                    {/* Inline open-stationery comparison — zero nested box */}
+                                    {writingSubmitted && writingInput.trim().length > 0 ? (
+                                      normalizeHanziForCheck(writingInput) ===
+                                      normalizeHanziForCheck(currentCard.hanzi) ? (
+                                        <div className="inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#4F6B3D]">
+                                          <Check className="w-4 h-4 stroke-[2.6] shrink-0" />
+                                          <span>
+                                            {t.perfectWritten}{' '}
+                                            <span className="font-chinese text-base">
+                                              {writingInput.trim()}
+                                            </span>
+                                          </span>
+                                        </div>
+                                      ) : (
+                                        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs sm:text-sm font-semibold text-[#6B5344]">
+                                          <span>
+                                            {t.yourInput}{' '}
+                                            <strong className="font-chinese text-base text-[#C86D7A]">
+                                              {writingInput.trim()}
+                                            </strong>
+                                          </span>
+                                          <span aria-hidden="true" className="text-[#B8A598]">
+                                            →
+                                          </span>
+                                          <span>
+                                            {t.correctAnswer}{' '}
+                                            <strong className="font-chinese text-base text-[#4F6B3D]">
+                                              {currentCard.hanzi}
+                                            </strong>
+                                          </span>
+                                        </div>
+                                      )
+                                    ) : (
+                                      <p className="text-xs font-medium text-[#8C7568]">
+                                        {t.compareHint}
+                                      </p>
+                                    )}
+
+                                    {renderDetailDisclosure()}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* MODE 3: LISTENING PRACTICE — Open stationery audio & hairline reveal */}
+                        {effectiveMode === 'listening' && (
+                          <div
+                            className="relative z-10 flex-1 min-h-0 flex flex-col text-center cursor-pointer select-none"
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest('button')) return;
+                              advanceCardDisclosure('pointer');
+                            }}
+                          >
+                            {!isRevealed ? (
+                              <div className="my-auto flex flex-col items-center justify-center py-2 pb-4">
+                                <div className="flex items-center justify-center gap-4 sm:gap-6">
+                                  <div className="flex items-center gap-1 h-12" aria-hidden="true">
+                                    {[14, 26, 36, 22, 30, 16].map((h, i) => (
+                                      <span
+                                        key={`l-${i}`}
+                                        style={{ height: `${h}px`, animationDelay: `${i * 0.1}s` }}
+                                        className={`w-1.5 rounded-full bg-[#DFB4C8] transition-transform ${
+                                          isSpeaking ? 'animate-wave-bar' : ''
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      playCurrentMandarin();
+                                    }}
+                                    aria-label="Mandarin Satz anhören"
+                                    className={`pressable-sm w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#F4B5BE] hover:bg-[#E98F9C] text-[#49352D] flex items-center justify-center shadow-sm border-4 border-[#FCE6EA] cursor-pointer ${
+                                      isSpeaking ? 'ring-4 ring-[#F4B5BE]/40 scale-105' : ''
+                                    }`}
+                                  >
+                                    {isLoadingAudio ? (
+                                      <Loader2 className="w-8 h-8 animate-spin text-[#C86D7A]" />
+                                    ) : (
+                                      <Play className="w-9 h-9 sm:w-10 sm:h-10 fill-[#C86D7A] text-[#C86D7A] ml-1" />
+                                    )}
+                                  </button>
+
+                                  <div className="flex items-center gap-1 h-12" aria-hidden="true">
+                                    {[16, 30, 22, 36, 26, 14].map((h, i) => (
+                                      <span
+                                        key={`r-${i}`}
+                                        style={{ height: `${h}px`, animationDelay: `${i * 0.12}s` }}
+                                        className={`w-1.5 rounded-full bg-[#DFB4C8] transition-transform ${
+                                          isSpeaking ? 'animate-wave-bar' : ''
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {currentCard.audioSlowUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      playCurrentMandarin(true);
+                                    }}
+                                    className="pressable mt-4 px-3.5 py-1.5 rounded-full bg-[#FFFDF9]/90 border border-[#E6D7C8] text-xs font-bold text-[#6B5344] hover:text-[#49352D] cursor-pointer"
+                                  >
+                                    {t.playSlowBtn}
+                                  </button>
+                                )}
+
+                                <p className="mt-5 text-xs font-medium text-[#9C877B]">
+                                  {t.tapToRevealListen}
+                                </p>
+                              </div>
+                            ) : (
+                              <div
+                                data-instant={isInstantInput ? 'true' : undefined}
+                                className="card-reveal-enter flex-1 min-h-0 flex flex-col"
+                              >
+                                <div className="shrink-0 flex flex-col items-center pt-4 pb-4 text-center">
+                                  <p className="font-chinese text-3xl sm:text-4xl font-bold text-[#49352D] leading-snug select-all">
+                                    {currentCard.hanzi}
+                                  </p>
+                                  {currentCard.traditional &&
+                                    currentCard.traditional !== currentCard.hanzi && (
+                                      <p className="mt-1 text-xs font-medium text-[#968074]">
+                                        {t.traditionalLabel}{' '}
+                                        <span className="font-chinese">
+                                          {currentCard.traditional}
+                                        </span>
+                                      </p>
+                                    )}
+                                  <div className="mt-3 flex items-center justify-center gap-2.5">
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setWritingInput('');
-                                        writingInputRef.current?.focus();
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        playCurrentMandarin();
                                       }}
-                                      aria-label="Clear"
-                                      className="w-7 h-7 rounded-full hover:bg-[#F2E9DF] flex items-center justify-center text-[#6B5344] cursor-pointer"
+                                      aria-label="Mandarin Satz erneut anhören"
+                                      className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                                        isSpeaking
+                                          ? 'bg-[#E98F9C] text-white scale-105'
+                                          : 'bg-[#FAD7DC]/85 text-[#49352D] hover:bg-[#F4B5BE]'
+                                      }`}
                                     >
-                                      <X className="w-4 h-4" />
+                                      {isLoadingAudio ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                      ) : (
+                                        <Volume2 className="w-4 h-4" />
+                                      )}
                                     </button>
-                                  )}
-                                  <Keyboard className="w-4 h-4 text-[#8C7568]" aria-hidden="true" />
-                                </div>
-                              </div>
-
-                              <button
-                                type="submit"
-                                className="pressable mt-4 inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-[#8FA47D] hover:bg-[#7F946D] text-white font-bold text-sm shadow-xs cursor-pointer"
-                              >
-                                <Check className="w-4 h-4 stroke-[2.6]" />
-                                <span>{t.checkBtn}</span>
-                              </button>
-                            </form>
-                          ) : (
-                            <div
-                              data-instant={isInstantInput ? 'true' : undefined}
-                              className="card-reveal-enter my-auto w-full max-w-md mx-auto flex flex-col items-center"
-                            >
-                              <p className="text-sm font-bold text-[#6B5344]">
-                                {primaryMeaning}
-                              </p>
-                              <p className="mt-2 font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide">
-                                {currentCard.hanzi}
-                              </p>
-                              {currentCard.traditional &&
-                                currentCard.traditional !== currentCard.hanzi && (
-                                  <p className="mt-1 text-xs font-semibold text-[#8C7568]">
-                                    {t.traditionalLabel}{' '}
-                                    <span className="font-chinese">
-                                      {currentCard.traditional}
+                                    <span className="text-base sm:text-lg font-bold text-[#6B5344]">
+                                      {currentCard.pinyin}
                                     </span>
-                                  </p>
-                                )}
-
-                              <div className="mt-3 flex items-center justify-center gap-2.5">
-                                <span className="text-xl font-bold text-[#6B5344]">
-                                  {currentCard.pinyin}
-                                </span>
-                                <button
-                                  onClick={() => playCurrentMandarin()}
-                                  aria-label="Mandarin audio"
-                                  className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
-                                    isSpeaking
-                                      ? 'bg-[#8FA47D] text-white scale-105'
-                                      : 'bg-[#DCE5D0] text-[#49352D] hover:bg-[#C9D6B8]'
-                                  }`}
-                                >
-                                  {isLoadingAudio ? (
-                                    <Loader2 className="w-4 h-4 animate-spin" />
-                                  ) : (
-                                    <Volume2 className="w-5 h-5" />
+                                  </div>
+                                  {currentCard.cantoneseJyutping && (
+                                    <p className="mt-1 text-xs font-medium text-[#968074]">
+                                      {t.cantoneseInlineLabel}{' '}
+                                      <span aria-hidden="true">·</span>{' '}
+                                      <span className="font-semibold text-[#6B5344]">
+                                        {currentCard.cantoneseJyutping}
+                                      </span>
+                                    </p>
                                   )}
-                                </button>
-                              </div>
-                              {currentCard.cantoneseJyutping && (
-                                <p className="mt-1.5 text-xs font-bold text-[#8C7568]">
-                                  {t.cantoneseLabel}{' '}
-                                  <span className="text-[#6B5344]">
-                                    {currentCard.cantoneseJyutping}
-                                  </span>
-                                </p>
-                              )}
-
-                              <div className="mt-3.5 w-full bg-[#FFFDF9] border border-[#C9D6B8] rounded-2xl p-3 text-xs sm:text-sm">
-                                {writingSubmitted && writingInput.trim().length > 0 ? (
-                                  normalizeHanziForCheck(writingInput) ===
-                                  normalizeHanziForCheck(currentCard.hanzi) ? (
-                                    <div className="flex items-center justify-center gap-2 text-[#557042] font-bold">
-                                      <Check className="w-4 h-4 stroke-[2.6]" />
-                                      <span>
-                                        {t.perfectWritten}{' '}
-                                        <span className="font-chinese text-base">
-                                          {writingInput.trim()}
-                                        </span>
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-4 text-[#6B5344] font-semibold">
-                                      <span>
-                                        {t.yourInput}{' '}
-                                        <strong className="font-chinese text-base text-[#C86D7A]">
-                                          {writingInput.trim()}
-                                        </strong>
-                                      </span>
-                                      <span aria-hidden="true">→</span>
-                                      <span>
-                                        {t.correctAnswer}{' '}
-                                        <strong className="font-chinese text-base text-[#557042]">
-                                          {currentCard.hanzi}
-                                        </strong>
-                                      </span>
-                                    </div>
-                                  )
-                                ) : (
-                                  <p className="text-[#8C7568] font-semibold">
-                                    {t.compareHint}
-                                  </p>
-                                )}
-                              </div>
-                              {currentCard.exampleSentence && (
-                                <div className="mt-2.5 w-full">
-                                  {renderExampleSentenceBox(currentCard.exampleSentence)}
                                 </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
 
-                      {/* MODE 3: LISTENING PRACTICE (Mandarin audio only on front) */}
-                      {effectiveMode === 'listening' && (
+                                <div
+                                  aria-hidden="true"
+                                  className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
+                                />
+
+                                <div
+                                  data-card-scroll="true"
+                                  className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-4 pb-2"
+                                >
+                                  <div className="my-auto w-full flex flex-col items-center text-center">
+                                    <p className="text-lg sm:text-xl font-bold text-[#49352D] leading-snug px-2">
+                                      {primaryMeaning}
+                                    </p>
+                                    {(currentCard.level || currentCard.grammar) && (
+                                      <p className="mt-1 text-xs font-medium text-[#8C7568]">
+                                        {currentCard.level}
+                                        {currentCard.grammar
+                                          ? ` · ${currentCard.grammar}`
+                                          : ''}
+                                      </p>
+                                    )}
+
+                                    {renderDetailDisclosure()}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Tiny Pre-Reveal Corner Mascot Stamp (hidden after reveal, zero footer height reserved) */}
                         <div
-                          data-card-scroll="true"
-                          className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar py-3 flex flex-col items-center text-center"
+                          aria-hidden="true"
+                          data-hidden={isRevealed ? 'true' : undefined}
+                          data-instant={isInstantInput ? 'true' : undefined}
+                          className="mascot-stamp pointer-events-none absolute bottom-3 right-3.5 z-10"
                         >
-                          {!isRevealed ? (
-                            <div className="my-auto flex flex-col items-center justify-center py-2">
-                              <div className="flex items-center justify-center gap-4 sm:gap-6">
-                                <div className="flex items-center gap-1 h-12" aria-hidden="true">
-                                  {[14, 26, 36, 22, 30, 16].map((h, i) => (
-                                    <span
-                                      key={`l-${i}`}
-                                      style={{ height: `${h}px`, animationDelay: `${i * 0.1}s` }}
-                                      className={`w-1.5 rounded-full bg-[#DFB4C8] transition-transform ${
-                                        isSpeaking ? 'animate-wave-bar' : ''
-                                      }`}
-                                    />
-                                  ))}
-                                </div>
-
-                                <button
-                                  onClick={() => playCurrentMandarin()}
-                                  aria-label="Mandarin Satz anhören"
-                                  className={`pressable-sm w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#F4B5BE] hover:bg-[#E98F9C] text-[#49352D] flex items-center justify-center shadow-sm border-4 border-[#FCE6EA] cursor-pointer ${
-                                    isSpeaking ? 'ring-4 ring-[#F4B5BE]/40 scale-105' : ''
-                                  }`}
-                                >
-                                  {isLoadingAudio ? (
-                                    <Loader2 className="w-8 h-8 animate-spin text-[#C86D7A]" />
-                                  ) : (
-                                    <Play className="w-9 h-9 sm:w-10 sm:h-10 fill-[#C86D7A] text-[#C86D7A] ml-1" />
-                                  )}
-                                </button>
-
-                                <div className="flex items-center gap-1 h-12" aria-hidden="true">
-                                  {[16, 30, 22, 36, 26, 14].map((h, i) => (
-                                    <span
-                                      key={`r-${i}`}
-                                      style={{ height: `${h}px`, animationDelay: `${i * 0.12}s` }}
-                                      className={`w-1.5 rounded-full bg-[#DFB4C8] transition-transform ${
-                                        isSpeaking ? 'animate-wave-bar' : ''
-                                      }`}
-                                    />
-                                  ))}
-                                </div>
-                              </div>
-
-                              {currentCard.audioSlowUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => playCurrentMandarin(true)}
-                                  className="pressable mt-4 px-3.5 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E6D7C8] text-xs font-bold text-[#6B5344] hover:text-[#49352D] cursor-pointer"
-                                >
-                                  {t.playSlowBtn}
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <div
-                              data-instant={isInstantInput ? 'true' : undefined}
-                              className="card-reveal-enter my-auto w-full max-w-md mx-auto flex flex-col items-center"
-                            >
-                              <p className="font-chinese text-3xl sm:text-4xl font-bold text-[#49352D] leading-snug">
-                                {currentCard.hanzi}
-                              </p>
-
-                              <div className="mt-3 flex items-center justify-center gap-2.5">
-                                <span className="text-base sm:text-lg font-bold text-[#6B5344]">
-                                  {currentCard.pinyin}
-                                </span>
-                                <button
-                                  onClick={() => playCurrentMandarin()}
-                                  aria-label="Mandarin Satz erneut anhören"
-                                  className={`pressable-sm w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
-                                    isSpeaking
-                                      ? 'bg-[#E98F9C] text-white scale-105'
-                                      : 'bg-[#FAD7DC] text-[#49352D] hover:bg-[#F4B5BE]'
-                                  }`}
-                                >
-                                  <Volume2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                              {currentCard.cantoneseJyutping && (
-                                <p className="mt-1.5 text-xs font-bold text-[#8C7568]">
-                                  {t.cantoneseLabel}{' '}
-                                  <span className="text-[#6B5344]">
-                                    {currentCard.cantoneseJyutping}
-                                  </span>
-                                </p>
-                              )}
-
-                              {/* Primary English meaning box — secondary German revealed progressively */}
-                              <div className="mt-5 w-full bg-[#EFE7DC]/90 border border-[#DFD1C1] rounded-2xl px-4 py-3 text-center">
-                                <span className="text-sm sm:text-base font-bold text-[#49352D]">
-                                  {primaryMeaning}
-                                </span>
-                              </div>
-
-                              {secondaryGerman && (
-                                <div className="mt-2.5 w-full flex flex-col items-center">
-                                  <CollapsibleRow
-                                    open={!showGerman}
-                                    instant={isInstantInput}
-                                    className="w-full"
-                                  >
-                                    <div className="w-full flex items-center justify-between gap-2 px-1">
-                                      <p className="text-xs font-medium text-[#8C7568]/75 italic truncate">
-                                        🇩🇪 {secondaryGerman}
-                                      </p>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setLastInputMode('pointer');
-                                          setShowGerman(true);
-                                        }}
-                                        className="pressable-sm shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5EBE0]/90 hover:bg-[#EADFD2] border border-[#E0CFC0] text-[11px] font-bold text-[#6B5344] cursor-pointer"
-                                      >
-                                        <Eye className="w-3 h-3" />
-                                        <span>{t.showGermanBtn}</span>
-                                      </button>
-                                    </div>
-                                  </CollapsibleRow>
-                                  <CollapsibleRow
-                                    open={showGerman}
-                                    instant={isInstantInput}
-                                    className="w-full"
-                                  >
-                                    <div className="px-3.5 py-2 rounded-xl bg-[#F5EBE0]/70 border border-[#E0CFC0] w-full text-center">
-                                      <p className="text-xs sm:text-sm font-semibold text-[#6B5344]">
-                                        🇩🇪 {secondaryGerman}
-                                      </p>
-                                    </div>
-                                  </CollapsibleRow>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="relative z-10 shrink-0 flex items-end justify-between h-[46px] sm:h-[56px] pointer-events-none">
-                        <div className="flex items-center">
-                          {effectiveMode === 'writing' && (
-                            <div className="-mb-2 -ml-1">
-                              <AnimatedMascotScene
-                                mascot={isRevealed ? 'craftyCreator' : 'artistKitty'}
-                                className="w-16 h-13 sm:w-20 sm:h-16"
-                                showAccents={isRevealed}
-                                idleMotion="breathe"
-                              />
-                            </div>
-                          )}
-                          {effectiveMode === 'listening' && (
-                            <div className="-mb-2 -ml-1">
-                              <AnimatedMascotScene
-                                mascot={slowAudio ? 'singingRain' : 'musicMakers'}
-                                className="w-18 h-14 sm:w-20 sm:h-16"
-                                isAudioPlaying={isSpeaking}
-                                idleMotion="float"
-                              />
-                            </div>
-                          )}
-                        </div>
-                        <div className="-mb-2 -mr-1">
-                          {effectiveMode === 'vocab' && renderCardIllustration(currentCard)}
+                          <AnimatedMascotScene
+                            mascot={getCornerMascot(currentCard, effectiveMode)}
+                            className="w-11 h-10 sm:w-14 sm:h-12"
+                            showAccents={false}
+                            isAudioPlaying={effectiveMode === 'listening' && isSpeaking}
+                            idleMotion={effectiveMode === 'listening' ? 'float' : 'breathe'}
+                          />
                         </div>
                       </div>
-                    </div>
                     </div>
                   );
                 })()}
