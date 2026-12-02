@@ -107,6 +107,36 @@
   animation: viewSettleIn 160ms var(--ease-out) both;
 }
 
+@keyframes viewPushIn {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.view-push {
+  animation: viewPushIn 190ms var(--ease-out) both;
+}
+
+@keyframes viewPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.view-pop {
+  animation: viewPopIn 190ms var(--ease-out) both;
+}
+
 @keyframes cardRevealIn {
   from {
     opacity: 0;
@@ -128,10 +158,21 @@
   animation: none;
 }
 
-@keyframes cardHandoffIn {
+@keyframes cardHandoffFromRight {
   from {
-    opacity: 0.45;
-    transform: translate3d(10px, 0, 0) scale(0.992);
+    opacity: 0.4;
+    transform: translate3d(18px, 0, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cardHandoffFromLeft {
+  from {
+    opacity: 0.4;
+    transform: translate3d(-18px, 0, 0) scale(0.992);
   }
   to {
     opacity: 1;
@@ -140,7 +181,11 @@
 }
 
 .card-handoff {
-  animation: cardHandoffIn 175ms var(--ease-out) both;
+  animation: cardHandoffFromRight 175ms var(--ease-out) both;
+}
+
+.card-handoff[data-direction="prev"] {
+  animation-name: cardHandoffFromLeft;
 }
 
 .card-handoff[data-instant="true"] {
@@ -265,6 +310,23 @@
   transform-origin: left center;
   transition: transform 260ms var(--ease-out);
   will-change: transform;
+}
+
+/* Sliding segmented pill indicator */
+.sliding-pill-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform, width;
+}
+
+.sliding-pill-indicator[data-ready="true"] {
+  transition:
+    transform 240ms var(--ease-out),
+    width 240ms var(--ease-out),
+    background-color 180ms ease,
+    border-color 180ms ease;
 }
 
 /* Hold-to-Reset asymmetric clip-path veil */
@@ -487,6 +549,8 @@
   }
 
   .view-enter,
+  .view-push,
+  .view-pop,
   .card-reveal-enter,
   .card-handoff,
   .action-slot-enter,
@@ -499,6 +563,12 @@
   .card-handoff[data-instant="true"],
   .action-slot-enter[data-instant="true"] {
     animation: none;
+  }
+
+  .sliding-pill-indicator[data-ready="true"] {
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease;
   }
 
   .pressable:active:not(:disabled),

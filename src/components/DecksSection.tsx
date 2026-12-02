@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Plus,
@@ -27,7 +27,11 @@ import {
 } from '../types';
 import { DeckStickerArtwork } from './KawaiiIllustrations';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
-import { AnimatedModal, ScaleProgressBar } from './MotionPrimitives';
+import {
+  AnimatedModal,
+  ScaleProgressBar,
+  SlidingPillSwitcher,
+} from './MotionPrimitives';
 import { CUSTOM_DECK_STICKER_CHOICES } from '../data/mascotRegistry';
 import { getUiStrings } from '../data/uiStrings';
 import { useMandarinSpeech } from '../hooks/useMandarinSpeech';
@@ -112,12 +116,57 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
     [decks, selectedDeckId]
   );
 
+  // Track directional subview transitions (Decks Grid -> Deck Detail = push, Deck Detail -> Decks Grid = pop)
+  const prevDeckIdRef = useRef<string | null>(selectedDeckId);
+  const subviewAnimClassRef = useRef<string>('');
+  if (selectedDeckId !== prevDeckIdRef.current) {
+    if (selectedDeckId && !prevDeckIdRef.current) {
+      subviewAnimClassRef.current = 'view-push';
+    } else if (!selectedDeckId && prevDeckIdRef.current) {
+      subviewAnimClassRef.current = 'view-pop';
+    } else {
+      subviewAnimClassRef.current = 'view-enter';
+    }
+    prevDeckIdRef.current = selectedDeckId;
+  }
+
+  // iOS-style left-edge horizontal swipe-back on Deck Detail
+  const detailSurfaceRef = useRef<HTMLDivElement>(null);
+  const edgeSwipeTimerRef = useRef<number | null>(null);
+  const isPoppingRef = useRef(false);
+  const edgeSwipeRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    fromLeftEdge: boolean;
+    axis: 'none' | 'x' | 'y';
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (edgeSwipeTimerRef.current !== null) {
+        window.clearTimeout(edgeSwipeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const resetEdgeSwipeTransform = () => {
+    const el = detailSurfaceRef.current;
+    if (!el) return;
+    el.style.transition = 'transform 200ms var(--ease-out), opacity 180ms ease';
+    el.style.transform = 'translate3d(0, 0, 0)';
+    el.style.opacity = '1';
+  };
+
   // Reset detail filters and stop preview speech when switching decks
   useEffect(() => {
     setSelectedStartMode('all');
     setSearchQuery('');
     setVisibleLimit(INITIAL_PREVIEW_LIMIT);
     setPlayingCardId(null);
+    isPoppingRef.current = false;
+    edgeSwipeRef.current = null;
     stopSpeech();
   }, [selectedDeckId, stopSpeech]);
 
@@ -274,7 +323,97 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
     ];
 
     return (
-      <div className="bg-[#FDF7F0] border border-[#E6D7C8] rounded-3xl p-4 sm:p-6 shadow-2xs space-y-4">
+      <div
+        ref={detailSurfaceRef}
+        onTouchStart={(e) => {
+          if (edgeSwipeRef.current !== null || isPoppingRef.current || e.touches.length !== 1) {
+            return;
+          }
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('input, textarea, select, [data-no-swipe-back="true"]')) {
+            return;
+          }
+          const touch = e.touches[0];
+          if (!touch) return;
+          edgeSwipeRef.current = {
+            id: touch.identifier,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            startTime: performance.now(),
+            fromLeftEdge: touch.clientX <= 32,
+            axis: 'none',
+          };
+        }}
+        onTouchMove={(e) => {
+          const track = edgeSwipeRef.current;
+          if (!track || isPoppingRef.current) return;
+          const touch = Array.from(e.touches).find((item) => item.identifier === track.id);
+          if (!touch) return;
+          const dx = touch.clientX - track.startX;
+          const dy = touch.clientY - track.startY;
+
+          if (track.axis === 'none') {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+            const qualifiesRightward = track.fromLeftEdge
+              ? dx > 0 && dx >= Math.abs(dy)
+              : dx > 14 && dx > Math.abs(dy) * 1.6;
+            if (qualifiesRightward) {
+              track.axis = 'x';
+              if (detailSurfaceRef.current) {
+                detailSurfaceRef.current.style.transition = 'none';
+              }
+            } else {
+              track.axis = 'y';
+              return;
+            }
+          }
+
+          if (track.axis !== 'x') return;
+          const el = detailSurfaceRef.current;
+          if (!el) return;
+          const dragX = Math.max(0, dx);
+          el.style.transform = `translate3d(${dragX.toFixed(1)}px, 0, 0)`;
+          el.style.opacity = String(Math.max(0.58, 1 - dragX / 480));
+        }}
+        onTouchEnd={(e) => {
+          const track = edgeSwipeRef.current;
+          if (!track) return;
+          const touch = Array.from(e.changedTouches).find(
+            (item) => item.identifier === track.id
+          );
+          if (!touch) return;
+          edgeSwipeRef.current = null;
+          if (track.axis !== 'x') return;
+
+          const dragX = Math.max(0, touch.clientX - track.startX);
+          const elapsedMs = Math.max(1, performance.now() - track.startTime);
+          const velocity = dragX / elapsedMs;
+          const shouldPop = dragX >= 85 || (dragX >= 34 && velocity > 0.35);
+
+          if (shouldPop && detailSurfaceRef.current) {
+            isPoppingRef.current = true;
+            const el = detailSurfaceRef.current;
+            el.style.transition = 'transform 160ms var(--ease-out), opacity 150ms ease';
+            el.style.transform = 'translate3d(40%, 0, 0)';
+            el.style.opacity = '0';
+            if (edgeSwipeTimerRef.current !== null) {
+              window.clearTimeout(edgeSwipeTimerRef.current);
+            }
+            edgeSwipeTimerRef.current = window.setTimeout(() => {
+              edgeSwipeTimerRef.current = null;
+              isPoppingRef.current = false;
+              onSelectDeckDetail(null);
+            }, 150);
+          } else {
+            resetEdgeSwipeTransform();
+          }
+        }}
+        onTouchCancel={() => {
+          edgeSwipeRef.current = null;
+          resetEdgeSwipeTransform();
+        }}
+        className="touch-pan-y bg-[#FDF7F0] border border-[#E6D7C8] rounded-3xl p-4 sm:p-6 shadow-2xs space-y-4"
+      >
         {/* Top Navigation Bar */}
         <div className="flex items-center justify-between gap-2">
           <button
@@ -343,92 +482,118 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
           </button>
         </div>
 
-        {/* Study Direction Switcher (Moved from Study bottom bar) */}
+        {/* Study Direction Switcher with Sliding Pill */}
         <div className="bg-[#FFFDF9] border border-[#E6D7C8] rounded-2xl p-3.5 sm:p-4">
           <p className="text-xs font-bold text-[#6B5344] mb-2.5">
             {t.studyDirectionTitle}
           </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => onUpdateDirection('zh-to-en')}
-              aria-pressed={activeDirection === 'zh-to-en'}
-              className={`pressable min-h-[56px] text-left px-3.5 py-2.5 rounded-xl border cursor-pointer ${
-                activeDirection === 'zh-to-en'
-                  ? 'bg-[#FAD7DC]/65 border-[#E98F9C] text-[#49352D] shadow-2xs'
-                  : 'bg-[#FDF7F0] border-[#E6D7C8] text-[#6B5344] hover:border-[#D4BFAE]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs sm:text-sm font-bold text-[#49352D]">
-                  {t.dirZhEnLabel}
-                </span>
-                {activeDirection === 'zh-to-en' && (
-                  <Check className="w-4 h-4 text-[#C86D7A] shrink-0" />
-                )}
-              </div>
-              <p className="text-[11px] font-semibold text-[#8C7568] mt-0.5 leading-snug">
-                {t.dirZhEnHint}
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onUpdateDirection('en-to-zh')}
-              aria-pressed={activeDirection === 'en-to-zh'}
-              className={`pressable min-h-[56px] text-left px-3.5 py-2.5 rounded-xl border cursor-pointer ${
-                activeDirection === 'en-to-zh'
-                  ? 'bg-[#FAD7DC]/65 border-[#E98F9C] text-[#49352D] shadow-2xs'
-                  : 'bg-[#FDF7F0] border-[#E6D7C8] text-[#6B5344] hover:border-[#D4BFAE]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs sm:text-sm font-bold text-[#49352D]">
-                  {t.dirEnZhLabel}
-                </span>
-                {activeDirection === 'en-to-zh' && (
-                  <Check className="w-4 h-4 text-[#C86D7A] shrink-0" />
-                )}
-              </div>
-              <p className="text-[11px] font-semibold text-[#8C7568] mt-0.5 leading-snug">
-                {t.dirEnZhHint}
-              </p>
-            </button>
-          </div>
+          <SlidingPillSwitcher<StudyDirection>
+            value={activeDirection}
+            onChange={onUpdateDirection}
+            role="radiogroup"
+            ariaLabel={t.studyDirectionTitle}
+            dataNoSwipeBack
+            containerClassName="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#FDF7F0] border border-[#E6D7C8] p-1.5"
+            indicatorBaseClassName="rounded-xl border shadow-2xs"
+            options={[
+              {
+                value: 'zh-to-en',
+                indicatorClassName: 'bg-[#FAD7DC]/75 border-[#E98F9C]',
+                buttonClassName:
+                  'pressable min-h-[56px] text-left px-3 py-2 rounded-xl cursor-pointer',
+                renderContent: (isActive) => (
+                  <>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs sm:text-sm font-bold text-[#49352D]">
+                        {t.dirZhEnLabel}
+                      </span>
+                      <Check
+                        className={`w-4 h-4 text-[#C86D7A] shrink-0 transition-[transform,opacity] duration-150 ease-out ${
+                          isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                        }`}
+                      />
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#8C7568] mt-0.5 leading-snug">
+                      {t.dirZhEnHint}
+                    </p>
+                  </>
+                ),
+              },
+              {
+                value: 'en-to-zh',
+                indicatorClassName: 'bg-[#FAD7DC]/75 border-[#E98F9C]',
+                buttonClassName:
+                  'pressable min-h-[56px] text-left px-3 py-2 rounded-xl cursor-pointer',
+                renderContent: (isActive) => (
+                  <>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs sm:text-sm font-bold text-[#49352D]">
+                        {t.dirEnZhLabel}
+                      </span>
+                      <Check
+                        className={`w-4 h-4 text-[#C86D7A] shrink-0 transition-[transform,opacity] duration-150 ease-out ${
+                          isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                        }`}
+                      />
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#8C7568] mt-0.5 leading-snug">
+                      {t.dirEnZhHint}
+                    </p>
+                  </>
+                ),
+              },
+            ]}
+          />
         </div>
 
-        {/* Mode Quick-Select */}
+        {/* Mode Quick-Select with Sliding Pill */}
         <div className="bg-[#FFFDF9] border border-[#E6D7C8] rounded-2xl p-3.5 sm:p-4">
           <p className="text-xs font-bold text-[#6B5344] mb-2.5">
             {t.studyModeTitle}
           </p>
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {modeOptions.map((opt) => {
+          <SlidingPillSwitcher<SessionModeFilter>
+            value={selectedStartMode}
+            onChange={setSelectedStartMode}
+            role="tablist"
+            ariaLabel={t.studyModeTitle}
+            dataNoSwipeBack
+            containerClassName="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-full bg-[#FDF7F0] border border-[#E6D7C8] p-1"
+            indicatorBaseClassName="rounded-full border shadow-2xs"
+            options={modeOptions.map((opt) => {
               const Icon = opt.icon;
-              const isSelected = selectedStartMode === opt.id;
               const isDisabled = opt.id !== 'all' && opt.count === 0;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  disabled={isDisabled}
-                  onClick={() => setSelectedStartMode(opt.id)}
-                  className={`pressable-sm flex-1 min-w-fit min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 tabular-nums ${
-                    isDisabled
-                      ? 'bg-[#FDF7F0] text-[#B3A196] border-[#EAE0D6] cursor-not-allowed'
-                      : isSelected
-                      ? `${opt.activeClass} shadow-2xs cursor-pointer`
-                      : 'bg-[#FDF7F0] text-[#6B5344] border-[#E6D7C8] hover:border-[#C7B2A3] cursor-pointer'
-                  }`}
-                >
-                  {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
-                  <span>
-                    {opt.label} ({opt.count})
-                  </span>
-                </button>
-              );
+              const indicatorClassName =
+                opt.id === 'all'
+                  ? 'bg-[#49352D] border-[#49352D]'
+                  : opt.id === 'vocab'
+                  ? 'bg-[#FAD7DC] border-[#E598A4]'
+                  : opt.id === 'writing'
+                  ? 'bg-[#E3ECD6] border-[#A9B99A]'
+                  : 'bg-[#F5DCEB] border-[#D8A7C4]';
+              return {
+                value: opt.id,
+                disabled: isDisabled,
+                indicatorClassName,
+                buttonClassName: `pressable-sm flex-1 min-w-fit min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                  isDisabled
+                    ? 'text-[#B3A196] cursor-not-allowed'
+                    : selectedStartMode === opt.id
+                    ? opt.id === 'all'
+                      ? 'text-[#FFF9F3] cursor-pointer'
+                      : 'text-[#49352D] cursor-pointer'
+                    : 'text-[#6B5344] hover:text-[#49352D] cursor-pointer'
+                }`,
+                renderContent: () => (
+                  <>
+                    {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+                    <span>
+                      {opt.label} ({opt.count})
+                    </span>
+                  </>
+                ),
+              };
             })}
-          </div>
+          />
         </div>
 
         {/* Card Preview List */}
@@ -556,7 +721,10 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto">
-      <div key={activeDeck ? activeDeck.id : 'decks-grid'} className="view-enter">
+      <div
+        key={activeDeck ? activeDeck.id : 'decks-grid'}
+        className={subviewAnimClassRef.current}
+      >
       {activeDeck ? (
         renderDeckDetailView(activeDeck)
       ) : (

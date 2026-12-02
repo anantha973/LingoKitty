@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 
 interface AnimatedModalProps {
   open: boolean;
@@ -145,3 +145,164 @@ export const CollapsibleRow: React.FC<CollapsibleRowProps> = ({
     </div>
   );
 };
+
+export interface SlidingPillOption<T extends string> {
+  value: T;
+  disabled?: boolean;
+  ariaLabel?: string;
+  indicatorClassName?: string;
+  buttonClassName?: string;
+  renderContent: (isActive: boolean) => React.ReactNode;
+}
+
+interface SlidingPillSwitcherProps<T extends string> {
+  value: T;
+  options: SlidingPillOption<T>[];
+  onChange: (value: T) => void;
+  ariaLabel?: string;
+  role?: 'tablist' | 'radiogroup' | 'group';
+  containerClassName?: string;
+  indicatorBaseClassName?: string;
+  dataNoSwipeBack?: boolean;
+}
+
+/**
+ * Segmented switcher with a single sliding background pill measured via
+ * offsetLeft / offsetWidth and animated with transform: translate3d + width
+ * at 240ms var(--ease-out). Skips transition on initial mount.
+ */
+export function SlidingPillSwitcher<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  role = 'group',
+  containerClassName = '',
+  indicatorBaseClassName = 'rounded-full',
+  dataNoSwipeBack = false,
+}: SlidingPillSwitcherProps<T>) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [pillRect, setPillRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const measureActive = useCallback(() => {
+    const activeBtn = buttonRefs.current[value];
+    if (!activeBtn) return;
+    const next = {
+      left: activeBtn.offsetLeft,
+      top: activeBtn.offsetTop,
+      width: activeBtn.offsetWidth,
+      height: activeBtn.offsetHeight,
+    };
+    setPillRect((prev) => {
+      if (
+        prev &&
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.width === next.width &&
+        prev.height === next.height
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [value]);
+
+  useLayoutEffect(() => {
+    measureActive();
+  }, [measureActive, options.length]);
+
+  // Enable transitions only after initial position is painted
+  useEffect(() => {
+    if (!pillRect || ready) return;
+    const raf = window.requestAnimationFrame(() => {
+      setReady(true);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pillRect, ready]);
+
+  // Keep pill aligned across viewport resizes and font load reflows
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(() => {
+        measureActive();
+      });
+      observer.observe(container);
+      Object.values(buttonRefs.current).forEach((btn) => {
+        if (btn) observer.observe(btn);
+      });
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', measureActive);
+    return () => window.removeEventListener('resize', measureActive);
+  }, [measureActive, options.length]);
+
+  const activeOption = options.find((o) => o.value === value);
+
+  return (
+    <div
+      ref={containerRef}
+      role={role}
+      aria-label={ariaLabel}
+      data-no-swipe-back={dataNoSwipeBack ? 'true' : undefined}
+      className={`relative ${containerClassName}`}
+    >
+      {pillRect && (
+        <span
+          aria-hidden="true"
+          data-ready={ready ? 'true' : 'false'}
+          className={`sliding-pill-indicator z-0 ${indicatorBaseClassName} ${
+            activeOption?.indicatorClassName ?? ''
+          }`}
+          style={{
+            transform: `translate3d(${pillRect.left}px, ${pillRect.top}px, 0)`,
+            width: `${pillRect.width}px`,
+            height: `${pillRect.height}px`,
+          }}
+        />
+      )}
+
+      {options.map((opt) => {
+        const isActive = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            ref={(el) => {
+              buttonRefs.current[opt.value] = el;
+            }}
+            type="button"
+            disabled={opt.disabled}
+            aria-pressed={role === 'group' ? isActive : undefined}
+            aria-selected={role === 'tablist' ? isActive : undefined}
+            aria-checked={role === 'radiogroup' ? isActive : undefined}
+            aria-label={opt.ariaLabel}
+            role={
+              role === 'tablist'
+                ? 'tab'
+                : role === 'radiogroup'
+                ? 'radio'
+                : undefined
+            }
+            onClick={() => {
+              if (!opt.disabled) onChange(opt.value);
+            }}
+            className={`relative z-10 ${opt.buttonClassName ?? ''}`}
+          >
+            {opt.renderContent(isActive)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+

@@ -47,7 +47,11 @@ import {
 } from './KawaiiIllustrations';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
 import { getUiStrings } from '../data/uiStrings';
-import { CollapsibleRow, ScaleProgressBar } from './MotionPrimitives';
+import {
+  CollapsibleRow,
+  ScaleProgressBar,
+  SlidingPillSwitcher,
+} from './MotionPrimitives';
 
 interface StudySectionProps {
   decks: Deck[];
@@ -108,14 +112,21 @@ export const StudySection: React.FC<StudySectionProps> = ({
   const [showDeckMenu, setShowDeckMenu] = useState(false);
   const [sessionSeed, setSessionSeed] = useState(0);
   const [lastInputMode, setLastInputMode] = useState<'pointer' | 'keyboard'>('pointer');
+  const [handoffDirection, setHandoffDirection] = useState<'next' | 'prev'>('next');
+  const [cardTransitionSeq, setCardTransitionSeq] = useState(0);
+  const [cardHistory, setCardHistory] = useState<DeckLoopState[]>([]);
 
   const cardSurfaceRef = useRef<HTMLDivElement>(null);
+  const dragHintLeftRef = useRef<HTMLDivElement>(null);
+  const dragHintRightRef = useRef<HTMLDivElement>(null);
+  const isFlingingRef = useRef(false);
+  const flingTimerRef = useRef<number | null>(null);
   const touchTrackRef = useRef<{
     id: number;
     startY: number;
     startX: number;
     startTime: number;
-    dragging: boolean;
+    axis: 'none' | 'x' | 'y';
   } | null>(null);
   const writingInputRef = useRef<HTMLInputElement>(null);
   const deckMenuRef = useRef<HTMLDivElement>(null);
@@ -123,6 +134,14 @@ export const StudySection: React.FC<StudySectionProps> = ({
     useMandarinSpeech();
 
   const isInstantInput = lastInputMode === 'keyboard';
+
+  useEffect(() => {
+    return () => {
+      if (flingTimerRef.current !== null) {
+        window.clearTimeout(flingTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setActiveModeFilter(initialModeFilter);
@@ -241,6 +260,9 @@ export const StudySection: React.FC<StudySectionProps> = ({
     setIsRevealed(false);
     setWritingInput('');
     setWritingSubmitted(false);
+    setCardHistory([]);
+    setCardTransitionSeq(0);
+    setHandoffDirection('next');
     stopSpeech();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -365,7 +387,25 @@ export const StudySection: React.FC<StudySectionProps> = ({
     // Treat skip as a soft rate '3' inside the loop without altering SRS mastery
     if (!currentItem) return;
     setLastInputMode('pointer');
+    setHandoffDirection('next');
+    setCardHistory((prev) => [...prev.slice(-19), loopState]);
     setLoopState((prev) => applyLoopRating(prev, currentItem.itemId, '3'));
+    setCardTransitionSeq((seq) => seq + 1);
+  };
+
+  const handleGoPreviousOrRequeue = () => {
+    if (!currentItem) return;
+    setLastInputMode('pointer');
+    setHandoffDirection('prev');
+    if (cardHistory.length > 0) {
+      const previousState = cardHistory[cardHistory.length - 1];
+      setCardHistory((prev) => prev.slice(0, -1));
+      setLoopState(previousState);
+    } else {
+      // No prior card yet — softly re-queue this card for sooner review
+      setLoopState((prev) => applyLoopRating(prev, currentItem.itemId, '2'));
+    }
+    setCardTransitionSeq((seq) => seq + 1);
   };
 
   const handleCheckWriting = (e?: React.FormEvent) => {
@@ -390,8 +430,11 @@ export const StudySection: React.FC<StudySectionProps> = ({
   ) => {
     if (!currentCard || !currentItem) return;
     setLastInputMode(modality);
+    setHandoffDirection('next');
+    setCardHistory((prev) => [...prev.slice(-19), loopState]);
     onRateCard(currentCard.id, rating, settings.defaultDirection);
     setLoopState((prev) => applyLoopRating(prev, currentItem.itemId, rating));
+    setCardTransitionSeq((seq) => seq + 1);
   };
 
   // Keyboard shortcuts (Space/Enter to reveal, 1-5 to rate) — always 0ms instant
@@ -588,70 +631,91 @@ export const StudySection: React.FC<StudySectionProps> = ({
           </div>
         </div>
 
-        {/* Single-Row Non-Wrapping Mode Filter Strip */}
-        <div className="mt-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => handleSelectModeFilter('all')}
-            className={`pressable flex-1 min-w-fit inline-flex items-center justify-center px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-              activeModeFilter === 'all'
-                ? 'bg-[#49352D] text-[#FFF9F1] border-[#49352D] shadow-2xs'
-                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:border-[#C7B2A3]'
-            }`}
-          >
-            {t.allShort} ({modeCounts.all})
-          </button>
-
-          <button
-            onClick={() => handleSelectModeFilter('vocab')}
-            disabled={modeCounts.vocab === 0}
-            className={`pressable flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border whitespace-nowrap shrink-0 tabular-nums ${
-              modeCounts.vocab === 0
-                ? 'bg-[#FFFDF9]/60 text-[#A8968A] border-[#E6D7C8]/70 cursor-not-allowed'
-                : activeModeFilter === 'vocab'
-                ? 'bg-[#FAD7DC] text-[#49352D] border-[#E598A4] shadow-2xs cursor-pointer'
-                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#FCECEF]/60 cursor-pointer'
-            }`}
-          >
-            <BookOpen className="w-3 h-3 text-[#C86D7A] shrink-0 hidden sm:inline" />
-            <span>
-              {t.vocabShort} ({modeCounts.vocab})
-            </span>
-          </button>
-
-          <button
-            onClick={() => handleSelectModeFilter('writing')}
-            disabled={modeCounts.writing === 0}
-            className={`pressable flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border whitespace-nowrap shrink-0 tabular-nums ${
-              modeCounts.writing === 0
-                ? 'bg-[#FFFDF9]/60 text-[#A8968A] border-[#E6D7C8]/70 cursor-not-allowed'
-                : activeModeFilter === 'writing'
-                ? 'bg-[#E2ECD5] text-[#49352D] border-[#A9B99A] shadow-2xs cursor-pointer'
-                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#EDF1E4]/60 cursor-pointer'
-            }`}
-          >
-            <Pencil className="w-3 h-3 text-[#6A7F5B] shrink-0 hidden sm:inline" />
-            <span>
-              {t.writeShort} ({modeCounts.writing})
-            </span>
-          </button>
-
-          <button
-            onClick={() => handleSelectModeFilter('listening')}
-            disabled={modeCounts.listening === 0}
-            className={`pressable flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold border whitespace-nowrap shrink-0 tabular-nums ${
-              modeCounts.listening === 0
-                ? 'bg-[#FFFDF9]/60 text-[#A8968A] border-[#E6D7C8]/70 cursor-not-allowed'
-                : activeModeFilter === 'listening'
-                ? 'bg-[#F5DCEB] text-[#49352D] border-[#D8A7C4] shadow-2xs cursor-pointer'
-                : 'bg-[#FFFDF9] text-[#6B5344] border-[#E6D7C8] hover:bg-[#F9EBF3]/60 cursor-pointer'
-            }`}
-          >
-            <Headphones className="w-3 h-3 text-[#A4678E] shrink-0 hidden sm:inline" />
-            <span>
-              {t.listenShort} ({modeCounts.listening})
-            </span>
-          </button>
-        </div>
+        {/* Single-Row Non-Wrapping Mode Filter Strip with Sliding Pill */}
+        <SlidingPillSwitcher<SessionModeFilter>
+          value={activeModeFilter}
+          onChange={handleSelectModeFilter}
+          role="tablist"
+          ariaLabel={t.modeBtn}
+          containerClassName="mt-2.5 flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-full bg-[#F4EAE0] border border-[#E6D7C8] p-1"
+          indicatorBaseClassName="rounded-full border shadow-2xs"
+          options={[
+            {
+              value: 'all',
+              indicatorClassName: 'bg-[#49352D] border-[#49352D]',
+              buttonClassName: `pressable flex-1 min-w-fit inline-flex items-center justify-center px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                activeModeFilter === 'all'
+                  ? 'text-[#FFF9F1]'
+                  : 'text-[#6B5344] hover:text-[#49352D]'
+              }`,
+              renderContent: () => (
+                <span>
+                  {t.allShort} ({modeCounts.all})
+                </span>
+              ),
+            },
+            {
+              value: 'vocab',
+              disabled: modeCounts.vocab === 0,
+              indicatorClassName: 'bg-[#FAD7DC] border-[#E598A4]',
+              buttonClassName: `pressable flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                modeCounts.vocab === 0
+                  ? 'text-[#A8968A] cursor-not-allowed'
+                  : activeModeFilter === 'vocab'
+                  ? 'text-[#49352D] cursor-pointer'
+                  : 'text-[#6B5344] hover:text-[#49352D] cursor-pointer'
+              }`,
+              renderContent: () => (
+                <>
+                  <BookOpen className="w-3 h-3 text-[#C86D7A] shrink-0 hidden sm:inline" />
+                  <span>
+                    {t.vocabShort} ({modeCounts.vocab})
+                  </span>
+                </>
+              ),
+            },
+            {
+              value: 'writing',
+              disabled: modeCounts.writing === 0,
+              indicatorClassName: 'bg-[#E2ECD5] border-[#A9B99A]',
+              buttonClassName: `pressable flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                modeCounts.writing === 0
+                  ? 'text-[#A8968A] cursor-not-allowed'
+                  : activeModeFilter === 'writing'
+                  ? 'text-[#49352D] cursor-pointer'
+                  : 'text-[#6B5344] hover:text-[#49352D] cursor-pointer'
+              }`,
+              renderContent: () => (
+                <>
+                  <Pencil className="w-3 h-3 text-[#6A7F5B] shrink-0 hidden sm:inline" />
+                  <span>
+                    {t.writeShort} ({modeCounts.writing})
+                  </span>
+                </>
+              ),
+            },
+            {
+              value: 'listening',
+              disabled: modeCounts.listening === 0,
+              indicatorClassName: 'bg-[#F5DCEB] border-[#D8A7C4]',
+              buttonClassName: `pressable flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                modeCounts.listening === 0
+                  ? 'text-[#A8968A] cursor-not-allowed'
+                  : activeModeFilter === 'listening'
+                  ? 'text-[#49352D] cursor-pointer'
+                  : 'text-[#6B5344] hover:text-[#49352D] cursor-pointer'
+              }`,
+              renderContent: () => (
+                <>
+                  <Headphones className="w-3 h-3 text-[#A4678E] shrink-0 hidden sm:inline" />
+                  <span>
+                    {t.listenShort} ({modeCounts.listening})
+                  </span>
+                </>
+              ),
+            },
+          ]}
+        />
 
         {/* Slim Single-Line Progress Row (GPU-composited scaleX) */}
         <div className="mt-2.5 flex items-center gap-2.5">
@@ -711,8 +775,11 @@ export const StudySection: React.FC<StudySectionProps> = ({
             {/* Active Flashcard Stage */}
             <div className="mt-3 relative flex items-center justify-center gap-2 sm:gap-4">
               <button
-                onClick={onBackHome}
-                aria-label="Back"
+                onClick={
+                  cardHistory.length > 0 ? handleGoPreviousOrRequeue : onBackHome
+                }
+                aria-label={cardHistory.length > 0 ? t.swipeBack : 'Back'}
+                title={cardHistory.length > 0 ? t.swipeBack : t.backOverview}
                 className="pressable-sm hidden sm:flex w-10 h-10 rounded-full bg-[#FFFDF9] border border-[#E6D7C8] items-center justify-center text-[#6B5344] hover:text-[#49352D] hover:bg-[#F5E9DC] shrink-0 cursor-pointer shadow-2xs"
               >
                 <ChevronLeft className="w-5 h-5" />
@@ -755,27 +822,41 @@ export const StudySection: React.FC<StudySectionProps> = ({
                     }
                   };
 
+                  const hideDragHints = () => {
+                    if (dragHintLeftRef.current) {
+                      dragHintLeftRef.current.style.opacity = '0';
+                      dragHintLeftRef.current.style.transform = 'translate3d(6px, -50%, 0) scale(0.94)';
+                    }
+                    if (dragHintRightRef.current) {
+                      dragHintRightRef.current.style.opacity = '0';
+                      dragHintRightRef.current.style.transform = 'translate3d(-6px, -50%, 0) scale(0.94)';
+                    }
+                  };
+
                   const resetDragTransform = () => {
+                    hideDragHints();
                     const el = cardSurfaceRef.current;
                     if (!el) return;
-                    el.style.transition = 'transform 200ms var(--ease-out)';
-                    el.style.transform = 'translate3d(0, 0, 0)';
+                    el.style.transition = 'transform 200ms var(--ease-out), opacity 180ms ease';
+                    el.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+                    el.style.opacity = '1';
                   };
 
                   return (
                     <div
                       key={
-                        loopState.virtualClock > 0
-                          ? `${loopState.currentCardId}-${loopState.virtualClock}`
+                        cardTransitionSeq > 0
+                          ? `card-${loopState.currentCardId}-${cardTransitionSeq}`
                           : 'initial-card'
                       }
                       data-instant={isInstantInput ? 'true' : undefined}
-                      className={loopState.virtualClock > 0 ? 'card-handoff' : ''}
+                      data-direction={handoffDirection}
+                      className={cardTransitionSeq > 0 ? 'card-handoff' : ''}
                     >
                       <div
                         ref={cardSurfaceRef}
                         onTouchStart={(e) => {
-                          if (touchTrackRef.current !== null) return;
+                          if (touchTrackRef.current !== null || isFlingingRef.current) return;
                           const target = e.target as HTMLElement | null;
                           if (target?.closest('button, input, textarea, select')) return;
                           const touch = e.touches[0];
@@ -785,34 +866,81 @@ export const StudySection: React.FC<StudySectionProps> = ({
                             startY: touch.clientY,
                             startX: touch.clientX,
                             startTime: performance.now(),
-                            dragging: false,
+                            axis: 'none',
                           };
-                          if (cardSurfaceRef.current) {
-                            cardSurfaceRef.current.style.transition = 'none';
-                          }
                         }}
                         onTouchMove={(e) => {
                           const track = touchTrackRef.current;
-                          if (!track) return;
+                          if (!track || isFlingingRef.current) return;
                           const touch = Array.from(e.touches).find(
                             (item) => item.identifier === track.id
                           );
                           if (!touch) return;
                           const dy = touch.clientY - track.startY;
                           const dx = touch.clientX - track.startX;
-                          if (!track.dragging) {
-                            if (Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
-                              track.dragging = true;
-                            } else if (Math.abs(dx) > 10) {
-                              touchTrackRef.current = null;
-                              resetDragTransform();
-                              return;
-                            } else {
+
+                          if (track.axis === 'none') {
+                            if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) {
                               return;
                             }
+                            if (Math.abs(dx) >= Math.abs(dy)) {
+                              track.axis = 'x';
+                              if (cardSurfaceRef.current) {
+                                cardSurfaceRef.current.style.transition = 'none';
+                              }
+                            } else {
+                              // Allow native vertical scroll inside revealed card content if scrollable
+                              const scrollPane = (e.target as HTMLElement | null)?.closest(
+                                '[data-card-scroll="true"]'
+                              ) as HTMLElement | null;
+                              if (
+                                scrollPane &&
+                                scrollPane.scrollHeight > scrollPane.clientHeight + 2
+                              ) {
+                                touchTrackRef.current = null;
+                                return;
+                              }
+                              track.axis = 'y';
+                              if (cardSurfaceRef.current) {
+                                cardSurfaceRef.current.style.transition = 'none';
+                              }
+                            }
                           }
+
                           const el = cardSurfaceRef.current;
                           if (!el) return;
+
+                          if (track.axis === 'x') {
+                            const rotateDeg = Math.max(-2.5, Math.min(2.5, (dx / 150) * 2.5));
+                            el.style.transform = `translate3d(${dx.toFixed(1)}px, 0, 0) rotate(${rotateDeg.toFixed(2)}deg)`;
+
+                            const progress = Math.min(
+                              1,
+                              Math.max(0, (Math.abs(dx) - 14) / 71)
+                            );
+                            if (dx < -14) {
+                              if (dragHintLeftRef.current) {
+                                dragHintLeftRef.current.style.opacity = String(progress);
+                                dragHintLeftRef.current.style.transform = `translate3d(0, -50%, 0) scale(${(0.94 + progress * 0.06).toFixed(3)})`;
+                              }
+                              if (dragHintRightRef.current) {
+                                dragHintRightRef.current.style.opacity = '0';
+                              }
+                            } else if (dx > 14) {
+                              if (dragHintRightRef.current) {
+                                dragHintRightRef.current.style.opacity = String(progress);
+                                dragHintRightRef.current.style.transform = `translate3d(0, -50%, 0) scale(${(0.94 + progress * 0.06).toFixed(3)})`;
+                              }
+                              if (dragHintLeftRef.current) {
+                                dragHintLeftRef.current.style.opacity = '0';
+                              }
+                            } else {
+                              hideDragHints();
+                            }
+                            return;
+                          }
+
+                          // Vertical swipe-up reveal damped pull
                           const dampedY =
                             dy < 0
                               ? -Math.min(28, Math.pow(Math.abs(dy), 0.72) * 1.45)
@@ -827,20 +955,82 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           );
                           if (!touch) return;
                           touchTrackRef.current = null;
-                          resetDragTransform();
-                          const deltaY = touch.clientY - track.startY;
+
+                          const dx = touch.clientX - track.startX;
+                          const dy = touch.clientY - track.startY;
                           const elapsedMs = Math.max(1, performance.now() - track.startTime);
-                          const velocity = Math.abs(deltaY) / elapsedMs;
-                          if (deltaY < -35 || (deltaY < -14 && velocity > 0.11)) {
-                            advanceCardDisclosure('pointer');
+
+                          if (track.axis === 'x') {
+                            const velocityX = Math.abs(dx) / elapsedMs;
+                            const shouldFling =
+                              Math.abs(dx) >= 85 || (Math.abs(dx) >= 28 && velocityX > 0.35);
+
+                            if (shouldFling && cardSurfaceRef.current) {
+                              hideDragHints();
+                              isFlingingRef.current = true;
+                              const dir = dx < 0 ? -1 : 1;
+                              const el = cardSurfaceRef.current;
+                              el.style.transition =
+                                'transform 160ms var(--ease-out), opacity 150ms ease';
+                              el.style.transform = `translate3d(${dir * 260}px, 0, 0) rotate(${dir * 4}deg)`;
+                              el.style.opacity = '0';
+
+                              if (flingTimerRef.current !== null) {
+                                window.clearTimeout(flingTimerRef.current);
+                              }
+                              flingTimerRef.current = window.setTimeout(() => {
+                                flingTimerRef.current = null;
+                                isFlingingRef.current = false;
+                                if (dir < 0) {
+                                  handleSkipNext();
+                                } else {
+                                  handleGoPreviousOrRequeue();
+                                }
+                              }, 155);
+                            } else {
+                              resetDragTransform();
+                            }
+                            return;
+                          }
+
+                          resetDragTransform();
+                          if (track.axis === 'y') {
+                            const velocityY = Math.abs(dy) / elapsedMs;
+                            if (dy < -35 || (dy < -14 && velocityY > 0.11)) {
+                              advanceCardDisclosure('pointer');
+                            }
                           }
                         }}
                         onTouchCancel={() => {
                           touchTrackRef.current = null;
                           resetDragTransform();
                         }}
-                        className={`relative overflow-hidden rounded-3xl border-2 p-4 sm:p-6 min-h-[268px] sm:min-h-[330px] flex flex-col transition-[background-color,border-color] duration-200 ease-out shadow-xs ${cardSurfaceClass}`}
+                        className={`relative overflow-hidden touch-pan-y rounded-3xl border-2 p-4 sm:p-6 h-[380px] sm:h-[432px] flex flex-col transition-[background-color,border-color] duration-200 ease-out shadow-xs ${cardSurfaceClass}`}
                       >
+                        {/* Directional Drag Edge Hints (pure DOM opacity/transform updates) */}
+                        <div
+                          ref={dragHintRightRef}
+                          aria-hidden="true"
+                          style={{
+                            opacity: 0,
+                            transform: 'translate3d(-6px, -50%, 0) scale(0.94)',
+                          }}
+                          className="pointer-events-none absolute left-3 top-1/2 z-30 px-2.5 py-1 rounded-full bg-[#E3ECD6]/95 border border-[#A9B99A] text-[11px] font-bold text-[#3F5232] shadow-xs transition-[opacity,transform] duration-100 ease-out"
+                        >
+                          {cardHistory.length > 0 ? t.swipeBack : t.swipeRequeue}
+                        </div>
+                        <div
+                          ref={dragHintLeftRef}
+                          aria-hidden="true"
+                          style={{
+                            opacity: 0,
+                            transform: 'translate3d(6px, -50%, 0) scale(0.94)',
+                          }}
+                          className="pointer-events-none absolute right-3 top-1/2 z-30 px-2.5 py-1 rounded-full bg-[#FAD7DC]/95 border border-[#E598A4] text-[11px] font-bold text-[#49352D] shadow-xs transition-[opacity,transform] duration-100 ease-out"
+                        >
+                          {t.swipeSkip}
+                        </div>
+
                         <div className="pointer-events-none absolute top-2 right-2.5 opacity-90">
                           <SakuraBranchCorner className="w-7 h-5 sm:w-8 sm:h-6" />
                         </div>
@@ -850,7 +1040,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                         </div>
 
                         {/* Single-Row In-Card Top Bar */}
-                        <div className="relative z-10 flex items-center justify-between gap-1.5 flex-nowrap mr-7">
+                        <div className="relative z-10 shrink-0 flex items-center justify-between gap-1.5 flex-nowrap mr-7">
                           <div className="flex items-center gap-1.5 min-w-0 flex-nowrap">
                             <div
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 ${modeMeta.badgeBg}`}
@@ -880,17 +1070,17 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           )}
                         </div>
 
-                        {/* MODE 1: VOCABULARY — Progressive disclosure with layout-stable zones */}
+                        {/* MODE 1: VOCABULARY — Anchored upper prompt + stable scrollable reveal zone */}
                         {effectiveMode === 'vocab' && (
                           <div
-                            className="relative z-10 flex-1 flex flex-col cursor-pointer select-none"
+                            className="relative z-10 flex-1 min-h-0 flex flex-col cursor-pointer select-none"
                             onClick={(e) => {
                               if ((e.target as HTMLElement).closest('button')) return;
                               advanceCardDisclosure('pointer');
                             }}
                           >
-                            {/* Upper section: stays anchored on top after reveal */}
-                            <div className="flex flex-col items-center justify-center pt-3 pb-2.5 border-b border-[#E6D7C8]/60 text-center">
+                            {/* Upper section: stays anchored at top with zero vertical shift on reveal */}
+                            <div className="shrink-0 flex flex-col items-center justify-center pt-2.5 pb-2.5 border-b border-[#E6D7C8]/60 text-center">
                               {isChineseFront ? (
                                 <>
                                   <p className="font-chinese text-4xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-tight select-all">
@@ -960,10 +1150,13 @@ export const StudySection: React.FC<StudySectionProps> = ({
                               )}
                             </div>
 
-                            {/* Lower section: pre-balanced reveal zone + smooth German disclosure */}
-                            <div className="flex-1 flex flex-col items-center justify-center px-1.5 pt-2.5 pb-1 min-h-[126px] sm:min-h-[144px]">
+                            {/* Lower section: fixed-stage scrollable reveal zone (zero height jump for 1–5 buttons) */}
+                            <div
+                              data-card-scroll="true"
+                              className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-2.5 pb-1"
+                            >
                               {!isRevealed ? (
-                                <div className="flex flex-col items-center gap-1 opacity-65">
+                                <div className="my-auto flex flex-col items-center gap-1 opacity-65">
                                   <p className="text-xs font-semibold text-[#8C7568]">
                                     {isChineseFront ? t.tapToRevealEn : t.tapToRevealZh}
                                   </p>
@@ -971,7 +1164,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                               ) : (
                                 <div
                                   data-instant={isInstantInput ? 'true' : undefined}
-                                  className="card-reveal-enter w-full flex flex-col items-center gap-2.5"
+                                  className="card-reveal-enter my-auto w-full flex flex-col items-center gap-2"
                                 >
                                   {isChineseFront ? (
                                     <div className="px-4 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#CEDBC0] w-full text-center">
@@ -1098,11 +1291,14 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
                       {/* MODE 2: WRITING PRACTICE */}
                       {effectiveMode === 'writing' && (
-                        <div className="relative z-10 my-auto py-4 flex flex-col items-center justify-center text-center">
+                        <div
+                          data-card-scroll="true"
+                          className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar py-2 flex flex-col items-center text-center"
+                        >
                           {!isRevealed ? (
                             <form
                               onSubmit={handleCheckWriting}
-                              className="w-full max-w-md mx-auto flex flex-col items-center"
+                              className="my-auto w-full max-w-md mx-auto flex flex-col items-center"
                             >
                               <p className="text-2xl sm:text-3xl font-bold text-[#49352D]">
                                 {primaryMeaning}
@@ -1173,7 +1369,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           ) : (
                             <div
                               data-instant={isInstantInput ? 'true' : undefined}
-                              className="card-reveal-enter w-full max-w-md mx-auto flex flex-col items-center"
+                              className="card-reveal-enter my-auto w-full max-w-md mx-auto flex flex-col items-center"
                             >
                               <p className="text-sm font-bold text-[#6B5344]">
                                 {primaryMeaning}
@@ -1268,9 +1464,12 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
                       {/* MODE 3: LISTENING PRACTICE (Mandarin audio only on front) */}
                       {effectiveMode === 'listening' && (
-                        <div className="relative z-10 my-auto py-6 flex flex-col items-center justify-center text-center">
+                        <div
+                          data-card-scroll="true"
+                          className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar py-3 flex flex-col items-center text-center"
+                        >
                           {!isRevealed ? (
-                            <div className="flex flex-col items-center justify-center py-4">
+                            <div className="my-auto flex flex-col items-center justify-center py-2">
                               <div className="flex items-center justify-center gap-4 sm:gap-6">
                                 <div className="flex items-center gap-1 h-12" aria-hidden="true">
                                   {[14, 26, 36, 22, 30, 16].map((h, i) => (
@@ -1324,7 +1523,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           ) : (
                             <div
                               data-instant={isInstantInput ? 'true' : undefined}
-                              className="card-reveal-enter w-full max-w-md mx-auto flex flex-col items-center"
+                              className="card-reveal-enter my-auto w-full max-w-md mx-auto flex flex-col items-center"
                             >
                               <p className="font-chinese text-3xl sm:text-4xl font-bold text-[#49352D] leading-snug">
                                 {currentCard.hanzi}
@@ -1404,13 +1603,13 @@ export const StudySection: React.FC<StudySectionProps> = ({
                         </div>
                       )}
 
-                      <div className="relative z-10 flex items-end justify-between min-h-[32px]">
+                      <div className="relative z-10 shrink-0 flex items-end justify-between h-[46px] sm:h-[56px] pointer-events-none">
                         <div className="flex items-center">
                           {effectiveMode === 'writing' && (
                             <div className="-mb-2 -ml-1">
                               <AnimatedMascotScene
                                 mascot={isRevealed ? 'craftyCreator' : 'artistKitty'}
-                                className="w-18 h-14 sm:w-24 sm:h-18"
+                                className="w-16 h-13 sm:w-20 sm:h-16"
                                 showAccents={isRevealed}
                                 idleMotion="breathe"
                               />
@@ -1420,7 +1619,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                             <div className="-mb-2 -ml-1">
                               <AnimatedMascotScene
                                 mascot={slowAudio ? 'singingRain' : 'musicMakers'}
-                                className="w-20 h-16 sm:w-24 sm:h-20"
+                                className="w-18 h-14 sm:w-20 sm:h-16"
                                 isAudioPlaying={isSpeaking}
                                 idleMotion="float"
                               />

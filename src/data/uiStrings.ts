@@ -117,6 +117,9 @@ export function getUiStrings(lang: UiLanguage = 'en') {
         : 'Tippen oder wischen für Deutsch',
       showGermanBtn: isEn ? 'German' : 'Deutsch',
       germanSecondaryLabel: isEn ? 'German (secondary):' : 'Deutsch (Sekundär):',
+      swipeSkip: isEn ? 'Skip →' : 'Weiter →',
+      swipeBack: isEn ? '← Previous' : '← Zurück',
+      swipeRequeue: isEn ? '← Re-queue' : '← Später',
       ratings: isEn
         ? [
             { key: '1' as const, label: '1 · Again', sub: 'now' },

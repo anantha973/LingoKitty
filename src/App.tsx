@@ -325,6 +325,7 @@ function loadMergedStats(srsMap: Record<string, CardSrsState>): StudyStats {
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<AppSection>('home');
+  const [navTransition, setNavTransition] = useState<'fade' | 'push' | 'pop'>('fade');
   const [decks, setDecks] = useState<Deck[]>(() => loadMergedDecks());
   const [cards, setCards] = useState<Flashcard[]>(() => loadMergedCards());
   const [settings, setSettings] = useState<UserSettings>(() => loadMigratedSettings());
@@ -397,6 +398,7 @@ export default function App() {
       }
       setStudyInitialMode(initialMode);
       setStudyReturnToDetail(fromDeckDetail);
+      setNavTransition('push');
       setActiveSection('study');
       window.scrollTo(0, 0);
     },
@@ -405,22 +407,28 @@ export default function App() {
 
   const handleOpenDeckDetail = useCallback((deckId: string) => {
     setActiveDeckDetailId(deckId);
+    setNavTransition('push');
     setActiveSection('decks');
     window.scrollTo(0, 0);
   }, []);
 
-  const handleNavigate = useCallback((section: AppSection) => {
-    if (section === 'decks') {
-      setActiveDeckDetailId(null);
-    }
-    if (section === 'study') {
-      setStudyReturnToDetail(false);
-    }
-    setActiveSection(section);
-    window.scrollTo(0, 0);
-  }, []);
+  const handleNavigate = useCallback(
+    (section: AppSection, transition: 'fade' | 'push' | 'pop' = 'fade') => {
+      if (section === 'decks') {
+        setActiveDeckDetailId(null);
+      }
+      if (section === 'study') {
+        setStudyReturnToDetail(false);
+      }
+      setNavTransition(transition);
+      setActiveSection(section);
+      window.scrollTo(0, 0);
+    },
+    []
+  );
 
   const handleBackFromStudy = useCallback(() => {
+    setNavTransition('pop');
     if (studyReturnToDetail && selectedDeckId) {
       setActiveDeckDetailId(selectedDeckId);
       setActiveSection('decks');
@@ -575,6 +583,7 @@ export default function App() {
       const recommendedDeck =
         result.recommendedHskLevel >= 2 ? 'hsk2-words' : 'cantonese-bridge';
       setSelectedDeckId(recommendedDeck);
+      setNavTransition('push');
       setActiveSection('study');
     },
     [cards, srsMap]
@@ -653,7 +662,16 @@ export default function App() {
             : 'px-4 pt-5 pb-24'
         }`}
       >
-        <div key={activeSection} className="view-enter">
+        <div
+          key={activeSection}
+          className={
+            navTransition === 'push'
+              ? 'view-push'
+              : navTransition === 'pop'
+              ? 'view-pop'
+              : 'view-enter'
+          }
+        >
           {activeSection === 'home' && (
             <HomeDashboard
               decks={decks}
@@ -664,7 +682,7 @@ export default function App() {
               uiLanguage={uiLang}
               onStartStudy={(deckId) => handleStartStudy(deckId, 'all', false)}
               onOpenDeckDetail={handleOpenDeckDetail}
-              onOpenDecks={() => handleNavigate('decks')}
+              onOpenDecks={() => handleNavigate('decks', 'push')}
               onOpenPlacement={() => setShowPlacementModal(true)}
             />
           )}
@@ -681,7 +699,7 @@ export default function App() {
               onTogglePinyin={handleTogglePinyin}
               onRateCard={handleRateCard}
               onBackHome={handleBackFromStudy}
-              onOpenSettings={() => handleNavigate('settings')}
+              onOpenSettings={() => handleNavigate('settings', 'push')}
             />
           )}
 
