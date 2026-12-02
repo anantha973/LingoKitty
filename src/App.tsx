@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   AppSection,
   CardSrsState,
@@ -342,6 +342,13 @@ export default function App() {
   const [studyInitialMode, setStudyInitialMode] = useState<SessionModeFilter>('all');
   const [studyReturnToDetail, setStudyReturnToDetail] = useState(false);
   const [showPlacementModal, setShowPlacementModal] = useState(false);
+  const [decksModalOpen, setDecksModalOpen] = useState(false);
+  const [studyMenuOpen, setStudyMenuOpen] = useState(false);
+
+  const closeDecksModalRef = useRef<(() => boolean) | null>(null);
+  const closeStudyMenuRef = useRef<(() => boolean) | null>(null);
+  const syncedHistoryDepthRef = useRef(0);
+  const pendingSilentPopsRef = useRef(0);
 
   useEffect(() => {
     try {
@@ -417,6 +424,15 @@ export default function App() {
       if (section === 'decks') {
         setActiveDeckDetailId(null);
       }
+      if (section !== 'study') {
+        setStudyMenuOpen(false);
+      }
+      if (section !== 'decks') {
+        setDecksModalOpen(false);
+        if (section !== 'study') {
+          setActiveDeckDetailId(null);
+        }
+      }
       if (section === 'study') {
         setStudyReturnToDetail(false);
       }
@@ -428,15 +444,112 @@ export default function App() {
   );
 
   const handleBackFromStudy = useCallback(() => {
+    setStudyMenuOpen(false);
     setNavTransition('pop');
     if (studyReturnToDetail && selectedDeckId) {
       setActiveDeckDetailId(selectedDeckId);
       setActiveSection('decks');
     } else {
+      setActiveDeckDetailId(null);
       setActiveSection('home');
     }
     window.scrollTo(0, 0);
   }, [studyReturnToDetail, selectedDeckId]);
+
+  const desiredHistoryDepth =
+    (activeSection !== 'home' ? 1 : 0) +
+    (activeDeckDetailId !== null &&
+    (activeSection === 'decks' ||
+      (activeSection === 'study' && studyReturnToDetail))
+      ? 1
+      : 0) +
+    (activeSection === 'study' && studyReturnToDetail ? 1 : 0) +
+    (showPlacementModal ? 1 : 0) +
+    (decksModalOpen ? 1 : 0) +
+    (studyMenuOpen ? 1 : 0);
+
+  const backStackStateRef = useRef({
+    activeSection,
+    activeDeckDetailId,
+    showPlacementModal,
+  });
+  backStackStateRef.current = {
+    activeSection,
+    activeDeckDetailId,
+    showPlacementModal,
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.history.replaceState({ lkDepth: 0 }, '');
+    syncedHistoryDepthRef.current = 0;
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (desiredHistoryDepth > syncedHistoryDepthRef.current) {
+      while (syncedHistoryDepthRef.current < desiredHistoryDepth) {
+        syncedHistoryDepthRef.current += 1;
+        window.history.pushState(
+          { lkDepth: syncedHistoryDepthRef.current },
+          ''
+        );
+      }
+    } else if (desiredHistoryDepth < syncedHistoryDepthRef.current) {
+      const diff = desiredHistoryDepth - syncedHistoryDepthRef.current;
+      syncedHistoryDepthRef.current = desiredHistoryDepth;
+      pendingSilentPopsRef.current += 1;
+      window.history.go(diff);
+    }
+  }, [desiredHistoryDepth]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = (e: PopStateEvent) => {
+      const browserDepth =
+        e.state && typeof e.state.lkDepth === 'number'
+          ? e.state.lkDepth
+          : 0;
+
+      if (pendingSilentPopsRef.current > 0) {
+        pendingSilentPopsRef.current -= 1;
+        syncedHistoryDepthRef.current = browserDepth;
+        return;
+      }
+
+      const prevSynced = syncedHistoryDepthRef.current;
+      syncedHistoryDepthRef.current = browserDepth;
+      if (browserDepth >= prevSynced) return;
+
+      const s = backStackStateRef.current;
+      if (s.showPlacementModal) {
+        setShowPlacementModal(false);
+        return;
+      }
+      if (s.activeSection === 'decks' && closeDecksModalRef.current?.()) {
+        return;
+      }
+      if (s.activeSection === 'study' && closeStudyMenuRef.current?.()) {
+        return;
+      }
+      if (s.activeSection === 'study') {
+        handleBackFromStudy();
+        return;
+      }
+      if (s.activeSection === 'decks' && s.activeDeckDetailId !== null) {
+        setNavTransition('pop');
+        setActiveDeckDetailId(null);
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (s.activeSection !== 'home') {
+        handleNavigate('home', 'pop');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [handleBackFromStudy, handleNavigate]);
 
   const handleUpdateDirection = useCallback((defaultDirection: StudyDirection) => {
     setSettings((prev) => ({ ...prev, defaultDirection }));
@@ -700,6 +813,8 @@ export default function App() {
               onRateCard={handleRateCard}
               onBackHome={handleBackFromStudy}
               onOpenSettings={() => handleNavigate('settings', 'push')}
+              onDeckMenuOpenChange={setStudyMenuOpen}
+              closeDeckMenuRef={closeStudyMenuRef}
             />
           )}
 
@@ -721,6 +836,8 @@ export default function App() {
               }
               onCreateDeck={handleCreateDeck}
               onAddCard={handleAddCard}
+              onModalOpenChange={setDecksModalOpen}
+              closeTopModalRef={closeDecksModalRef}
             />
           )}
 

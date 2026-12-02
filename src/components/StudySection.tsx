@@ -62,6 +62,8 @@ interface StudySectionProps {
   onRateCard: (cardId: string, rating: ReviewRating, direction: StudyDirection) => void;
   onBackHome: () => void;
   onOpenSettings: () => void;
+  onDeckMenuOpenChange?: (open: boolean) => void;
+  closeDeckMenuRef?: React.MutableRefObject<(() => boolean) | null>;
 }
 
 interface StudyQueueItem {
@@ -98,6 +100,8 @@ export const StudySection: React.FC<StudySectionProps> = ({
   onRateCard,
   onBackHome,
   onOpenSettings,
+  onDeckMenuOpenChange,
+  closeDeckMenuRef,
 }) => {
   const t = getUiStrings(settings.uiLanguage ?? 'en').study;
   const activeDirection = normalizeStudyDirection(settings.defaultDirection);
@@ -147,6 +151,24 @@ export const StudySection: React.FC<StudySectionProps> = ({
   useEffect(() => {
     setActiveModeFilter(initialModeFilter);
   }, [initialModeFilter]);
+
+  useEffect(() => {
+    onDeckMenuOpenChange?.(showDeckMenu);
+  }, [showDeckMenu, onDeckMenuOpenChange]);
+
+  useEffect(() => {
+    if (!closeDeckMenuRef) return;
+    closeDeckMenuRef.current = () => {
+      if (showDeckMenu) {
+        setShowDeckMenu(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      closeDeckMenuRef.current = null;
+    };
+  }, [showDeckMenu, closeDeckMenuRef]);
 
   useEffect(() => {
     if (!showDeckMenu) return;

@@ -59,6 +59,8 @@ interface DecksSectionProps {
     illustration: DeckIllustrationType
   ) => void;
   onAddCard: (card: Omit<Flashcard, 'id'>) => void;
+  onModalOpenChange?: (open: boolean) => void;
+  closeTopModalRef?: React.MutableRefObject<(() => boolean) | null>;
 }
 
 const INITIAL_PREVIEW_LIMIT = 50;
@@ -75,6 +77,8 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
   onStartDeckStudy,
   onCreateDeck,
   onAddCard,
+  onModalOpenChange,
+  closeTopModalRef,
 }) => {
   const t = getUiStrings(uiLanguage).decks;
   const activeDirection = normalizeStudyDirection(studyDirection);
@@ -83,6 +87,28 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
   const [addCardModalOpen, setAddCardModalOpen] = useState(false);
   const [addCardDeckId, setAddCardDeckId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('__ALL__');
+
+  useEffect(() => {
+    onModalOpenChange?.(showNewDeckModal || addCardModalOpen);
+  }, [showNewDeckModal, addCardModalOpen, onModalOpenChange]);
+
+  useEffect(() => {
+    if (!closeTopModalRef) return;
+    closeTopModalRef.current = () => {
+      if (addCardModalOpen) {
+        setAddCardModalOpen(false);
+        return true;
+      }
+      if (showNewDeckModal) {
+        setShowNewDeckModal(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      closeTopModalRef.current = null;
+    };
+  }, [addCardModalOpen, showNewDeckModal, closeTopModalRef]);
 
   const openAddCardModal = (deckId: string) => {
     setAddCardDeckId(deckId);
