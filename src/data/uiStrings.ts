@@ -307,7 +307,9 @@ export function getUiStrings(lang: UiLanguage = 'en') {
       profileNote: isEn
         ? 'Flashcards: English ↔ Simplified Chinese (Mandarin) · German secondary'
         : 'Sprachprofil: Englisch ↔ Vereinfachtes Chinesisch (Deutsch sekundär)',
-      resetBtn: isEn ? 'Reset Demo Data' : 'Beispieldaten zurücksetzen',
+      resetBtn: isEn ? 'Hold to Reset Demo Data' : 'Halten: Beispieldaten zurücksetzen',
+      resetHolding: isEn ? 'Keep holding to reset…' : 'Weiter halten zum Zurücksetzen…',
+      resetConfirmKey: isEn ? 'Press Enter again to confirm' : 'Erneut drücken zum Bestätigen',
       resetDone: isEn ? 'Demo Data Restored ✓' : 'Beispieldaten wiederhergestellt ✓',
     },
     placement: {

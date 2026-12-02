@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Sparkles,
   Volume2,
@@ -12,9 +12,11 @@ import {
 import { PlacementQuestion, PlacementResult, UiLanguage } from '../types';
 import { useMandarinSpeech } from '../hooks/useMandarinSpeech';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
+import { AnimatedModal, ScaleProgressBar } from './MotionPrimitives';
 import { getUiStrings } from '../data/uiStrings';
 
 interface PlacementQuizModalProps {
+  open: boolean;
   questions: PlacementQuestion[];
   uiLanguage?: UiLanguage;
   onClose: () => void;
@@ -27,6 +29,7 @@ interface AnswerRecord {
 }
 
 export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
+  open,
   questions,
   uiLanguage = 'en',
   onClose,
@@ -37,15 +40,37 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
   const [answers, setAnswers] = useState<AnswerRecord[]>([]);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [finishedResult, setFinishedResult] = useState<PlacementResult | null>(null);
+  const advanceTimerRef = useRef<number | null>(null);
 
   const { speak, stopSpeech, prefetchAudio, isSpeaking, isLoadingAudio } =
     useMandarinSpeech();
 
   const current = questions[index];
 
+  const clearAdvanceTimer = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  // Reset quiz cleanly whenever the modal opens, and stop audio/timers on close
+  useEffect(() => {
+    if (open) {
+      clearAdvanceTimer();
+      setIndex(0);
+      setAnswers([]);
+      setSelectedOption(null);
+      setFinishedResult(null);
+    } else {
+      clearAdvanceTimer();
+      stopSpeech();
+    }
+  }, [open, clearAdvanceTimer, stopSpeech]);
+
   useEffect(() => {
     stopSpeech();
-    if (!current || finishedResult) return;
+    if (!open || !current || finishedResult) return;
     const nextQ = questions[index + 1];
     if (nextQ?.audioUrl) {
       prefetchAudio(nextQ.audioUrl);
@@ -53,11 +78,20 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
     if (current.skill === 'listening') {
       speak(current.hanzi, { audioUrl: current.audioUrl });
     }
-  }, [index, current, finishedResult, questions, prefetchAudio, speak, stopSpeech]);
+  }, [open, index, current, finishedResult, questions, prefetchAudio, speak, stopSpeech]);
 
   useEffect(() => {
-    return () => stopSpeech();
-  }, [stopSpeech]);
+    return () => {
+      clearAdvanceTimer();
+      stopSpeech();
+    };
+  }, [clearAdvanceTimer, stopSpeech]);
+
+  const handleClose = useCallback(() => {
+    clearAdvanceTimer();
+    stopSpeech();
+    onClose();
+  }, [clearAdvanceTimer, stopSpeech, onClose]);
 
   const computeResult = (records: AnswerRecord[]): PlacementResult => {
     const levelStats: Record<number, { ok: number; total: number }> = {
@@ -127,7 +161,9 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
     const nextAnswers = [...answers, { question: current, correct: isCorrect }];
     setAnswers(nextAnswers);
 
-    window.setTimeout(() => {
+    clearAdvanceTimer();
+    advanceTimerRef.current = window.setTimeout(() => {
+      advanceTimerRef.current = null;
       setSelectedOption(null);
       if (index + 1 >= questions.length) {
         stopSpeech();
@@ -138,73 +174,84 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
     }, 650);
   };
 
+  const progressPct =
+    questions.length > 0 ? Math.round(((index + 1) / questions.length) * 100) : 0;
+
   return (
-    <div className="fixed inset-0 z-50 bg-[#49352D]/35 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-[#FDF7F0] border border-[#E6D7C8] rounded-3xl p-5 sm:p-7 shadow-lg">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#FAD7DC] border border-[#F0BFC7] flex items-center justify-center">
-              <Sparkles className="w-4 h-4 text-[#49352D]" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-[#49352D]">
-                {t.title}
-              </h2>
-              <p className="text-xs font-semibold text-[#8C7568]">
-                {t.subtitle}
-              </p>
-            </div>
+    <AnimatedModal
+      open={open}
+      onClose={handleClose}
+      labelledBy="placement-quiz-title"
+      maxWidthClass="max-w-lg"
+      surfaceClassName="bg-[#FDF7F0] border border-[#E6D7C8] rounded-3xl p-5 sm:p-7 shadow-lg"
+    >
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-2xl bg-[#FAD7DC] border border-[#F0BFC7] flex items-center justify-center">
+            <Sparkles className="w-4 h-4 text-[#49352D]" />
           </div>
-          <button
-            onClick={() => {
-              stopSpeech();
-              onClose();
-            }}
-            aria-label="Schließen"
-            className="w-8 h-8 rounded-full bg-[#F5E9DC] flex items-center justify-center text-[#6B5344] hover:text-[#49352D] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {!finishedResult && current ? (
           <div>
-            {/* Progress */}
-            <div className="flex items-center justify-between text-xs font-bold text-[#8C7568] mb-1.5">
-              <span>
-                {t.question} {index + 1} / {questions.length}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E6D7C8] text-[#49352D]">
-                  HSK {current.hskLevel}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${
-                    current.skill === 'reading'
-                      ? 'bg-[#FAD7DC]/70 border-[#F0BFC7] text-[#49352D]'
-                      : 'bg-[#E3ECD6]/80 border-[#C5D4B3] text-[#49352D]'
-                  }`}
-                >
-                  {current.skill === 'reading' ? (
-                    <>
-                      <BookOpen className="w-3 h-3" /> {t.reading}
-                    </>
-                  ) : (
-                    <>
-                      <Headphones className="w-3 h-3" /> {t.listening}
-                    </>
-                  )}
-                </span>
-              </span>
-            </div>
+            <h2
+              id="placement-quiz-title"
+              className="text-base sm:text-lg font-bold text-[#49352D]"
+            >
+              {t.title}
+            </h2>
+            <p className="text-xs font-semibold text-[#8C7568]">{t.subtitle}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label="Close"
+          className="pressable-sm w-8 h-8 rounded-full bg-[#F5E9DC] flex items-center justify-center text-[#6B5344] hover:text-[#49352D] cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-            <div className="w-full h-2 rounded-full bg-[#EFE4D8] overflow-hidden mb-5">
-              <div
-                className="h-full bg-[#E98F9C] rounded-full transition-all duration-300"
-                style={{ width: `${Math.round(((index + 1) / questions.length) * 100)}%` }}
-              />
-            </div>
+      {!finishedResult && current ? (
+        <div>
+          {/* Progress */}
+          <div className="flex items-center justify-between text-xs font-bold text-[#8C7568] mb-1.5">
+            <span className="tabular-nums">
+              {t.question} {index + 1} / {questions.length}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E6D7C8] text-[#49352D]">
+                HSK {current.hskLevel}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${
+                  current.skill === 'reading'
+                    ? 'bg-[#FAD7DC]/70 border-[#F0BFC7] text-[#49352D]'
+                    : 'bg-[#E3ECD6]/80 border-[#C5D4B3] text-[#49352D]'
+                }`}
+              >
+                {current.skill === 'reading' ? (
+                  <>
+                    <BookOpen className="w-3 h-3" /> {t.reading}
+                  </>
+                ) : (
+                  <>
+                    <Headphones className="w-3 h-3" /> {t.listening}
+                  </>
+                )}
+              </span>
+            </span>
+          </div>
 
+          <div className="mb-5">
+            <ScaleProgressBar
+              percent={progressPct}
+              minNonZeroPct={6}
+              trackClassName="bg-[#EFE4D8]"
+              fillClassName="bg-[#E98F9C]"
+              heightClassName="h-2"
+            />
+          </div>
+
+          <div key={index} className="card-reveal-enter">
             {/* Prompt Box with Keroppi Explorer / Singing in the Rain */}
             <div className="relative bg-[#FFFDF9] border border-[#E6D7C8] rounded-2xl p-6 text-center mb-4">
               <div className="flex justify-center mb-2">
@@ -231,13 +278,14 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
                   </p>
                   {current.traditional && (
                     <p className="mt-1.5 text-xs font-semibold text-[#8C7568]">
-                      {t.traditional} <span className="font-chinese">{current.traditional}</span>
+                      {t.traditional}{' '}
+                      <span className="font-chinese">{current.traditional}</span>
                     </p>
                   )}
                   <button
                     type="button"
                     onClick={() => speak(current.hanzi, { audioUrl: current.audioUrl })}
-                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FAD7DC]/70 hover:bg-[#FAD7DC] text-xs font-bold text-[#49352D] cursor-pointer"
+                    className="pressable-sm mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FAD7DC]/70 hover:bg-[#FAD7DC] text-xs font-bold text-[#49352D] cursor-pointer"
                   >
                     {isLoadingAudio ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -252,7 +300,7 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
                   <button
                     type="button"
                     onClick={() => speak(current.hanzi, { audioUrl: current.audioUrl })}
-                    className={`w-16 h-16 rounded-full bg-[#F4B5BE] hover:bg-[#E98F9C] border-4 border-[#FCE6EA] flex items-center justify-center text-[#49352D] transition-all cursor-pointer ${
+                    className={`pressable-sm w-16 h-16 rounded-full bg-[#F4B5BE] hover:bg-[#E98F9C] border-4 border-[#FCE6EA] flex items-center justify-center text-[#49352D] cursor-pointer ${
                       isSpeaking ? 'scale-105 ring-4 ring-[#F4B5BE]/40' : ''
                     }`}
                   >
@@ -265,11 +313,17 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
                   <p className="mt-2.5 text-xs font-bold text-[#8C7568]">
                     {t.listenPrompt}
                   </p>
-                  {selectedOption !== null && (
-                    <p className="mt-1.5 font-chinese text-lg font-bold text-[#49352D]">
-                      {current.hanzi} · {current.pinyin}
-                    </p>
-                  )}
+                  {/* Reserved height prevents the 4 option buttons from jumping downward on reveal */}
+                  <p
+                    aria-hidden={selectedOption === null}
+                    className={`mt-1.5 min-h-[28px] font-chinese text-lg font-bold text-[#49352D] transition-opacity duration-150 ${
+                      selectedOption !== null
+                        ? 'opacity-100'
+                        : 'opacity-0 select-none pointer-events-none'
+                    }`}
+                  >
+                    {current.hanzi} · {current.pinyin}
+                  </p>
                 </div>
               )}
             </div>
@@ -296,7 +350,7 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
                     type="button"
                     disabled={selectedOption !== null}
                     onClick={() => handleAnswer(opt)}
-                    className={`w-full text-left px-4 py-2.5 rounded-xl border text-sm font-bold transition-all cursor-pointer flex items-center justify-between ${style}`}
+                    className={`pressable w-full text-left px-4 py-2.5 rounded-xl border text-sm font-bold cursor-pointer flex items-center justify-between ${style}`}
                   >
                     <span>{opt}</span>
                     {selectedOption !== null && isRight && (
@@ -310,68 +364,70 @@ export const PlacementQuizModal: React.FC<PlacementQuizModalProps> = ({
                 type="button"
                 disabled={selectedOption !== null}
                 onClick={() => handleAnswer(null)}
-                className="mt-1 w-full text-center px-4 py-2 rounded-xl text-xs font-bold text-[#8C7568] hover:text-[#49352D] cursor-pointer"
+                className="pressable-sm mt-1 w-full text-center px-4 py-2 rounded-xl text-xs font-bold text-[#8C7568] hover:text-[#49352D] cursor-pointer"
               >
                 {t.skipUnknown}
               </button>
             </div>
           </div>
-        ) : finishedResult ? (
-          <div className="space-y-4">
-            <div className="bg-[#FFFDF9] border border-[#E6D7C8] rounded-2xl p-5 text-center">
-              <div className="flex justify-center mb-2">
-                <AnimatedMascotScene
-                  mascot="winnersCup"
-                  className="w-28 h-24"
-                  accents={['starGold', 'sparkleFour', 'heartPink']}
-                  idleMotion="float"
-                />
-              </div>
-              <p className="text-xs font-bold text-[#8C7568] uppercase tracking-wide">
-                {t.resultLabel}
-              </p>
-              <p className="text-2xl font-bold text-[#49352D] mt-1">
-                {t.recommendedStart(finishedResult.recommendedHskLevel)}
-              </p>
-              <p className="text-xs font-semibold text-[#6B5344] mt-1.5">
-                {t.breakdown(
-                  finishedResult.readingAccuracy,
-                  finishedResult.readingLevel,
-                  finishedResult.listeningAccuracy,
-                  finishedResult.listeningLevel
-                )}
-              </p>
-
-              <div className="mt-4 grid grid-cols-4 gap-2">
-                {([1, 2, 3, 4] as const).map((lvl) => (
-                  <div
-                    key={lvl}
-                    className="rounded-xl bg-[#FDF7F0] border border-[#E6D7C8] p-2.5"
-                  >
-                    <p className="text-[11px] font-bold text-[#8C7568]">HSK {lvl}</p>
-                    <p className="text-base font-bold text-[#49352D] tabular-nums">
-                      {finishedResult.levelAccuracies[lvl]}%
-                    </p>
-                  </div>
-                ))}
-              </div>
+        </div>
+      ) : finishedResult ? (
+        <div className="space-y-4">
+          <div className="stagger-item bg-[#FFFDF9] border border-[#E6D7C8] rounded-2xl p-5 text-center">
+            <div className="flex justify-center mb-2">
+              <AnimatedMascotScene
+                mascot="winnersCup"
+                className="w-28 h-24"
+                accents={['starGold', 'sparkleFour', 'heartPink']}
+                idleMotion="float"
+                celebrateTrigger="placement-done"
+              />
             </div>
+            <p className="text-xs font-bold text-[#8C7568] uppercase tracking-wide">
+              {t.resultLabel}
+            </p>
+            <p className="text-2xl font-bold text-[#49352D] mt-1">
+              {t.recommendedStart(finishedResult.recommendedHskLevel)}
+            </p>
+            <p className="text-xs font-semibold text-[#6B5344] mt-1.5">
+              {t.breakdown(
+                finishedResult.readingAccuracy,
+                finishedResult.readingLevel,
+                finishedResult.listeningAccuracy,
+                finishedResult.listeningLevel
+              )}
+            </p>
 
-            <div className="bg-[#E3ECD6]/60 border border-[#C5D4B3] rounded-2xl p-3.5 text-xs font-semibold text-[#49352D]">
-              {t.calibrationNote}
+            <div className="mt-4 grid grid-cols-4 gap-2">
+              {([1, 2, 3, 4] as const).map((lvl) => (
+                <div
+                  key={lvl}
+                  className="rounded-xl bg-[#FDF7F0] border border-[#E6D7C8] p-2.5"
+                >
+                  <p className="text-[11px] font-bold text-[#8C7568]">HSK {lvl}</p>
+                  <p className="text-base font-bold text-[#49352D] tabular-nums">
+                    {finishedResult.levelAccuracies[lvl]}%
+                  </p>
+                </div>
+              ))}
             </div>
-
-            <button
-              type="button"
-              onClick={() => onComplete(finishedResult)}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#E38B98] hover:bg-[#D87A88] text-white font-bold text-sm shadow-xs cursor-pointer"
-            >
-              <span>{t.applyBtn}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
           </div>
-        ) : null}
-      </div>
-    </div>
+
+          <div className="stagger-item bg-[#E3ECD6]/60 border border-[#C5D4B3] rounded-2xl p-3.5 text-xs font-semibold text-[#49352D]">
+            {t.calibrationNote}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onComplete(finishedResult)}
+            className="stagger-item pressable w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#E38B98] hover:bg-[#D87A88] text-white font-bold text-sm shadow-xs cursor-pointer"
+          >
+            <span>{t.applyBtn}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      ) : null}
+    </AnimatedModal>
   );
 };
+

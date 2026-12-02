@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
 import {
   BarChart2,
   BookOpen,
@@ -22,6 +22,7 @@ import {
   CuteChartIcon,
 } from './KawaiiIllustrations';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
+import { ScaleProgressBar } from './MotionPrimitives';
 import { getUiStrings } from '../data/uiStrings';
 import { cardSupportsMode } from '../utils/confidenceLoopEngine';
 import { getCardProgressSummary } from '../utils/srsEngine';
@@ -81,6 +82,64 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
 }) => {
   const t = getUiStrings(uiLanguage).progress;
   const totalCards = cards.length;
+
+  // Skip-delay tooltip group state for the 4-week heatmap (300ms first hover -> 0ms neighbor switch)
+  const [activeCellKey, setActiveCellKey] = useState<string | null>(null);
+  const [tooltipInstant, setTooltipInstant] = useState(false);
+  const openDelayRef = useRef<number | null>(null);
+  const closeGraceRef = useRef<number | null>(null);
+  const groupWarmRef = useRef(false);
+
+  const clearTooltipTimers = () => {
+    if (openDelayRef.current !== null) {
+      window.clearTimeout(openDelayRef.current);
+      openDelayRef.current = null;
+    }
+    if (closeGraceRef.current !== null) {
+      window.clearTimeout(closeGraceRef.current);
+      closeGraceRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearTooltipTimers();
+  }, []);
+
+  const handleCellEnter = (cellKey: string) => {
+    clearTooltipTimers();
+    if (groupWarmRef.current) {
+      setTooltipInstant(true);
+      setActiveCellKey(cellKey);
+      return;
+    }
+    openDelayRef.current = window.setTimeout(() => {
+      openDelayRef.current = null;
+      groupWarmRef.current = true;
+      setTooltipInstant(false);
+      setActiveCellKey(cellKey);
+    }, 300);
+  };
+
+  const handleCellLeave = () => {
+    clearTooltipTimers();
+    closeGraceRef.current = window.setTimeout(() => {
+      closeGraceRef.current = null;
+      groupWarmRef.current = false;
+      setActiveCellKey(null);
+    }, 140);
+  };
+
+  const handleCellTap = (cellKey: string) => {
+    clearTooltipTimers();
+    if (activeCellKey === cellKey) {
+      groupWarmRef.current = false;
+      setActiveCellKey(null);
+    } else {
+      groupWarmRef.current = true;
+      setTooltipInstant(false);
+      setActiveCellKey(cellKey);
+    }
+  };
 
   const { summaryById, practicedCount, confidentCount, tierCounts } = useMemo(() => {
     const map = new Map<string, ReturnType<typeof getCardProgressSummary>>();
@@ -192,10 +251,9 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
     }
   };
 
-  const barWidthPct = (count: number, total: number) => {
+  const toPercent = (count: number, total: number) => {
     if (total <= 0 || count <= 0) return 0;
-    const pct = Math.round((count / total) * 100);
-    return Math.max(6, pct);
+    return Math.round((count / total) * 100);
   };
 
   const vocabPracticed = vocabCards.filter((c) => summaryById.get(c.id)?.practiced).length;
@@ -278,20 +336,48 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
               ))}
 
               {heatmapCells.map((week) =>
-                week.map((cell) => (
-                  <div
-                    key={cell.key}
-                    title={`${cell.formattedDate} · ${t.reviewsWord(cell.count)}`}
-                    aria-label={`${cell.formattedDate}: ${t.reviewsWord(cell.count)}`}
-                    className={`w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-lg border transition-colors ${getCellColor(
-                      cell.intensity
-                    )} ${
-                      cell.isToday
-                        ? 'ring-2 ring-[#E98F9C]/80 ring-offset-1 ring-offset-[#FFFDF9]'
-                        : ''
-                    }`}
-                  />
-                ))
+                week.map((cell) => {
+                  const isOpen = activeCellKey === cell.key;
+                  return (
+                    <div key={cell.key} className="relative flex items-center justify-center">
+                      <button
+                        type="button"
+                        onMouseEnter={() => handleCellEnter(cell.key)}
+                        onMouseLeave={handleCellLeave}
+                        onClick={() => handleCellTap(cell.key)}
+                        onFocus={() => {
+                          clearTooltipTimers();
+                          groupWarmRef.current = true;
+                          setTooltipInstant(false);
+                          setActiveCellKey(cell.key);
+                        }}
+                        onBlur={() => {
+                          if (activeCellKey === cell.key) {
+                            groupWarmRef.current = false;
+                            setActiveCellKey(null);
+                          }
+                        }}
+                        aria-label={`${cell.formattedDate}: ${t.reviewsWord(cell.count)}`}
+                        className={`pressable-sm w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-lg border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E98F9C] ${getCellColor(
+                          cell.intensity
+                        )} ${
+                          cell.isToday
+                            ? 'ring-2 ring-[#E98F9C]/80 ring-offset-1 ring-offset-[#FFFDF9]'
+                            : ''
+                        }`}
+                      />
+                      <span
+                        role="tooltip"
+                        aria-hidden={!isOpen}
+                        data-state={isOpen ? 'open' : 'closed'}
+                        data-instant={tooltipInstant ? 'true' : undefined}
+                        className="tooltip-surface pointer-events-none absolute bottom-full left-1/2 mb-1.5 z-30 whitespace-nowrap px-2.5 py-1 rounded-xl bg-[#49352D] text-[#FFFDF9] text-[11px] font-bold shadow-md tabular-nums"
+                      >
+                        {cell.formattedDate} · {t.reviewsWord(cell.count)}
+                      </span>
+                    </div>
+                  );
+                })
               )}
             </div>
 
@@ -329,6 +415,7 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
                   strokeLinecap="round"
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
+                  className="transition-[stroke-dashoffset] duration-300 ease-out"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -398,7 +485,7 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
               const cardCount = tierCounts[tierNum] ?? 0;
               const tapCount = stats.ratingCounts?.[tier.key] ?? 0;
               const style = RATING_BAR_STYLES[tier.key];
-              const fillPct = barWidthPct(cardCount, Math.max(practicedCount, 1));
+              const fillPct = toPercent(cardCount, Math.max(practicedCount, 1));
 
               return (
                 <div
@@ -411,12 +498,13 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
                     {tier.label}
                   </span>
 
-                  <div
-                    className={`flex-1 h-2.5 rounded-full overflow-hidden ${style.track}`}
-                  >
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${style.bar}`}
-                      style={{ width: `${fillPct}%` }}
+                  <div className="flex-1 min-w-0">
+                    <ScaleProgressBar
+                      percent={fillPct}
+                      minNonZeroPct={6}
+                      trackClassName={style.track}
+                      fillClassName={style.bar}
+                      heightClassName="h-2.5"
                     />
                   </div>
 
@@ -457,14 +545,13 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
                     {vocabPracticed} / {vocabCards.length}
                   </span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-[#F4B5BE]/40 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#E98F9C] transition-all duration-300"
-                    style={{
-                      width: `${barWidthPct(vocabPracticed, vocabCards.length)}%`,
-                    }}
-                  />
-                </div>
+                <ScaleProgressBar
+                  percent={toPercent(vocabPracticed, vocabCards.length)}
+                  minNonZeroPct={6}
+                  trackClassName="bg-[#F4B5BE]/40"
+                  fillClassName="bg-[#E98F9C]"
+                  heightClassName="h-2"
+                />
               </div>
 
               <div className="p-3 rounded-2xl bg-[#E8EEDD]/80 border border-[#A9B99A]/50">
@@ -477,14 +564,13 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
                     {writingPracticed} / {writingCards.length}
                   </span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-[#D1DEC0] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#A9B99A] transition-all duration-300"
-                    style={{
-                      width: `${barWidthPct(writingPracticed, writingCards.length)}%`,
-                    }}
-                  />
-                </div>
+                <ScaleProgressBar
+                  percent={toPercent(writingPracticed, writingCards.length)}
+                  minNonZeroPct={6}
+                  trackClassName="bg-[#D1DEC0]"
+                  fillClassName="bg-[#A9B99A]"
+                  heightClassName="h-2"
+                />
               </div>
 
               <div className="p-3 rounded-2xl bg-[#E8D9EB]/65 border border-[#C9B3CE]">
@@ -497,14 +583,13 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
                     {listeningPracticed} / {listeningCards.length}
                   </span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-[#D6C2DB] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#B48EB9] transition-all duration-300"
-                    style={{
-                      width: `${barWidthPct(listeningPracticed, listeningCards.length)}%`,
-                    }}
-                  />
-                </div>
+                <ScaleProgressBar
+                  percent={toPercent(listeningPracticed, listeningCards.length)}
+                  minNonZeroPct={6}
+                  trackClassName="bg-[#D6C2DB]"
+                  fillClassName="bg-[#B48EB9]"
+                  heightClassName="h-2"
+                />
               </div>
             </div>
           </div>
@@ -529,20 +614,19 @@ export const ProgressSection: React.FC<ProgressSectionProps> = ({
                           {dPracticed} / {dCards.length} ({pct}%)
                         </span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-[#F8F1E7] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            deck.theme === 'pink'
-                              ? 'bg-[#E98F9C]'
-                              : deck.theme === 'lavender'
-                              ? 'bg-[#B48EB9]'
-                              : 'bg-[#A9B99A]'
-                          }`}
-                          style={{
-                            width: `${barWidthPct(dPracticed, dCards.length)}%`,
-                          }}
-                        />
-                      </div>
+                      <ScaleProgressBar
+                        percent={pct}
+                        minNonZeroPct={6}
+                        trackClassName="bg-[#F8F1E7]"
+                        fillClassName={
+                          deck.theme === 'pink'
+                            ? 'bg-[#E98F9C]'
+                            : deck.theme === 'lavender'
+                            ? 'bg-[#B48EB9]'
+                            : 'bg-[#A9B99A]'
+                        }
+                        heightClassName="h-1.5"
+                      />
                     </div>
                   );
                 })}

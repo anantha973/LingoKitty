@@ -64,10 +64,10 @@ export const DesktopSidebar: React.FC<NavigationProps> = ({
               key={item.id}
               onClick={() => onNavigate(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex items-center gap-3.5 px-4 min-h-[46px] rounded-2xl text-sm font-bold transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`pressable flex items-center gap-3.5 px-4 min-h-[46px] rounded-2xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 border ${
                 isActive
-                  ? 'bg-[#F4B5BE]/45 text-[#49352D] shadow-2xs border border-[#E98F9C]/50'
-                  : 'text-[#6B5344] hover:bg-[#F8F1E7] hover:text-[#49352D]'
+                  ? 'bg-[#F4B5BE]/45 text-[#49352D] shadow-2xs border-[#E98F9C]/50'
+                  : 'border-transparent text-[#6B5344] hover:bg-[#F8F1E7] hover:text-[#49352D]'
               }`}
             >
               <Icon
@@ -134,10 +134,10 @@ export const MobileBottomNav: React.FC<NavigationProps> = ({
               key={item.id}
               onClick={() => onNavigate(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center min-h-[48px] px-1 py-1 rounded-2xl transition-all duration-150 cursor-pointer ${
+              className={`pressable-sm flex flex-col items-center justify-center min-h-[48px] px-1 py-1 rounded-2xl cursor-pointer border ${
                 isActive
-                  ? 'bg-[#F4B5BE]/45 text-[#49352D] font-bold border border-[#E98F9C]/35'
-                  : 'text-[#8C7568] font-semibold hover:text-[#49352D] border border-transparent'
+                  ? 'bg-[#F4B5BE]/45 text-[#49352D] font-bold border-[#E98F9C]/35'
+                  : 'text-[#8C7568] font-semibold hover:text-[#49352D] border-transparent'
               }`}
             >
               <Icon

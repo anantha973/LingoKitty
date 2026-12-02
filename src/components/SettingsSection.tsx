@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Settings as SettingsIcon, Check, RotateCcw } from 'lucide-react';
 import { StudyDirection, StudyMode, UiLanguage, UserSettings } from '../types';
 import { CatSleeping } from './KawaiiIllustrations';
@@ -16,6 +16,8 @@ interface SettingsSectionProps {
   onResetDemoData: () => void;
 }
 
+const HOLD_RESET_MS = 1600;
+
 export const SettingsSection: React.FC<SettingsSectionProps> = ({
   settings,
   onUpdateDirection,
@@ -26,14 +28,90 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   onResetDemoData,
 }) => {
   const [resetConfirmed, setResetConfirmed] = useState(false);
+  const [isHoldingReset, setIsHoldingReset] = useState(false);
+  const [keyboardResetArmed, setKeyboardResetArmed] = useState(false);
+
+  const holdTimerRef = useRef<number | null>(null);
+  const armedTimerRef = useRef<number | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
+
   const uiLang: UiLanguage = settings.uiLanguage ?? 'en';
   const activeDirection = normalizeStudyDirection(settings.defaultDirection);
   const t = getUiStrings(uiLang).settings;
 
-  const handleResetClick = () => {
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  const clearArmedTimer = () => {
+    if (armedTimerRef.current !== null) {
+      window.clearTimeout(armedTimerRef.current);
+      armedTimerRef.current = null;
+    }
+  };
+
+  const clearConfirmTimer = () => {
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current);
+      confirmTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearHoldTimer();
+      clearArmedTimer();
+      clearConfirmTimer();
+    };
+  }, []);
+
+  const triggerReset = () => {
+    clearHoldTimer();
+    clearArmedTimer();
+    clearConfirmTimer();
+    setIsHoldingReset(false);
+    setKeyboardResetArmed(false);
     onResetDemoData();
     setResetConfirmed(true);
-    window.setTimeout(() => setResetConfirmed(false), 2500);
+    confirmTimerRef.current = window.setTimeout(() => {
+      confirmTimerRef.current = null;
+      setResetConfirmed(false);
+    }, 2500);
+  };
+
+  const handleResetPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearHoldTimer();
+    clearArmedTimer();
+    setKeyboardResetArmed(false);
+    setIsHoldingReset(true);
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      triggerReset();
+    }, HOLD_RESET_MS);
+  };
+
+  const handleResetPointerCancel = () => {
+    clearHoldTimer();
+    setIsHoldingReset(false);
+  };
+
+  const handleResetKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (keyboardResetArmed) {
+      triggerReset();
+    } else {
+      clearArmedTimer();
+      setKeyboardResetArmed(true);
+      armedTimerRef.current = window.setTimeout(() => {
+        armedTimerRef.current = null;
+        setKeyboardResetArmed(false);
+      }, 3000);
+    }
   };
 
   return (
@@ -74,7 +152,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   type="button"
                   onClick={() => onUpdateUiLanguage('de')}
                   aria-pressed={uiLang === 'de'}
-                  className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  className={`pressable-sm px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
                     uiLang === 'de'
                       ? 'bg-[#E98F9C] text-white shadow-2xs'
                       : 'text-[#6B5344] hover:text-[#49352D]'
@@ -86,7 +164,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   type="button"
                   onClick={() => onUpdateUiLanguage('en')}
                   aria-pressed={uiLang === 'en'}
-                  className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  className={`pressable-sm px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
                     uiLang === 'en'
                       ? 'bg-[#E98F9C] text-white shadow-2xs'
                       : 'text-[#6B5344] hover:text-[#49352D]'
@@ -164,16 +242,20 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     role="checkbox"
                     aria-checked={checked}
                     onClick={() => onToggleMode(item.id)}
-                    className="w-full min-h-[48px] flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F8F1E7] transition-colors text-left cursor-pointer"
+                    className="pressable w-full min-h-[48px] flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F8F1E7] text-left cursor-pointer"
                   >
                     <span
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors shrink-0 ${
+                      className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors duration-150 shrink-0 ${
                         checked
                           ? 'bg-[#E98F9C] border-[#D57886] text-white'
                           : 'bg-[#FFF9F3] border-[#D8C5B4] text-transparent'
                       }`}
                     >
-                      <Check className="w-4 h-4 stroke-[3]" />
+                      <Check
+                        className={`w-4 h-4 stroke-[3] transition-[transform,opacity] duration-150 ease-out ${
+                          checked ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
+                        }`}
+                      />
                     </span>
                     <div>
                       <p className="text-sm font-bold text-[#49352D]">
@@ -204,14 +286,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 role="switch"
                 aria-checked={settings.showPinyin}
                 onClick={onTogglePinyin}
-                className={`min-h-[44px] inline-flex items-center gap-3 px-4 py-2 rounded-full border text-xs font-bold transition-all cursor-pointer ${
+                className={`pressable min-h-[44px] inline-flex items-center gap-3 px-4 py-2 rounded-full border text-xs font-bold cursor-pointer ${
                   settings.showPinyin
                     ? 'bg-[#F4B5BE]/45 border-[#E98F9C] text-[#49352D]'
                     : 'bg-[#F8F1E7] border-[#D8C5B4] text-[#6B5344]'
                 }`}
               >
                 <span
-                  className={`w-3.5 h-3.5 rounded-full transition-colors ${
+                  className={`w-3.5 h-3.5 rounded-full transition-colors duration-150 ${
                     settings.showPinyin ? 'bg-[#E98F9C]' : 'bg-[#A39286]'
                   }`}
                 />
@@ -246,10 +328,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                     onClick={() => onUpdateThemeAccent(swatch.id)}
                     aria-label={swatch.label}
                     title={swatch.label}
-                    className={`w-10 h-10 rounded-full border border-[#49352D]/15 ${swatch.color} transition-transform cursor-pointer ${
+                    className={`pressable-sm hover-scale w-10 h-10 rounded-full border border-[#49352D]/15 ${swatch.color} cursor-pointer ${
                       isSelected
                         ? `ring-2 ring-offset-2 ring-offset-[#FFFDF9] ${swatch.ring} scale-105`
-                        : 'hover:scale-105 opacity-85'
+                        : 'opacity-85'
                     }`}
                   />
                 );
@@ -258,18 +340,38 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           </div>
         </div>
 
-        {/* Footer row with Beispieldaten zurücksetzen & Sleeping Cat Mascot */}
+        {/* Footer row with Hold-to-Reset safety button & Sleeping Cat Mascot */}
         <div className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#8C7568]">
             <span>{t.profileNote}</span>
             <span>·</span>
             <button
               type="button"
-              onClick={handleResetClick}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8F1E7] hover:bg-[#EFE4D6] border border-[#E9D8C8] text-[#49352D] font-bold transition-colors cursor-pointer"
+              data-holding={isHoldingReset ? 'true' : 'false'}
+              onPointerDown={handleResetPointerDown}
+              onPointerUp={handleResetPointerCancel}
+              onPointerLeave={handleResetPointerCancel}
+              onPointerCancel={handleResetPointerCancel}
+              onKeyDown={handleResetKeyDown}
+              onBlur={() => {
+                handleResetPointerCancel();
+                clearArmedTimer();
+                setKeyboardResetArmed(false);
+              }}
+              className="hold-reset-btn pressable min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F8F1E7] hover:bg-[#EFE4D6] border border-[#E9D8C8] text-[#49352D] font-bold cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{resetConfirmed ? t.resetDone : t.resetBtn}</span>
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {resetConfirmed
+                  ? t.resetDone
+                  : keyboardResetArmed
+                  ? t.resetConfirmKey
+                  : t.resetBtn}
+              </span>
+              <span aria-hidden="true" className="hold-reset-veil">
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.resetHolding}</span>
+              </span>
             </button>
           </div>
 

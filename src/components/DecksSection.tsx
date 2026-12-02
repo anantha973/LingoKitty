@@ -27,6 +27,7 @@ import {
 } from '../types';
 import { DeckStickerArtwork } from './KawaiiIllustrations';
 import { AnimatedMascotScene } from './AnimatedMascotScene';
+import { AnimatedModal, ScaleProgressBar } from './MotionPrimitives';
 import { CUSTOM_DECK_STICKER_CHOICES } from '../data/mascotRegistry';
 import { getUiStrings } from '../data/uiStrings';
 import { useMandarinSpeech } from '../hooks/useMandarinSpeech';
@@ -75,8 +76,14 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
   const activeDirection = normalizeStudyDirection(studyDirection);
 
   const [showNewDeckModal, setShowNewDeckModal] = useState(false);
-  const [showAddCardModal, setShowAddCardModal] = useState<string | null>(null);
+  const [addCardModalOpen, setAddCardModalOpen] = useState(false);
+  const [addCardDeckId, setAddCardDeckId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('__ALL__');
+
+  const openAddCardModal = (deckId: string) => {
+    setAddCardDeckId(deckId);
+    setAddCardModalOpen(true);
+  };
 
   // Deck Detail sub-view local state
   const [selectedStartMode, setSelectedStartMode] = useState<SessionModeFilter>('all');
@@ -167,9 +174,9 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
 
   const handleAddCardSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!showAddCardModal || !cardHanzi.trim() || !cardEnglish.trim()) return;
+    if (!addCardDeckId || !cardHanzi.trim() || !cardEnglish.trim()) return;
     onAddCard({
-      deckId: showAddCardModal,
+      deckId: addCardDeckId,
       hanzi: cardHanzi.trim(),
       pinyin: cardPinyin.trim() || '—',
       english: cardEnglish.trim(),
@@ -183,7 +190,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
     setCardPinyin('');
     setCardEnglish('');
     setCardGerman('');
-    setShowAddCardModal(null);
+    setAddCardModalOpen(false);
   };
 
   const renderIllustration = (type: DeckIllustrationType) => (
@@ -273,7 +280,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
           <button
             type="button"
             onClick={() => onSelectDeckDetail(null)}
-            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-xs sm:text-sm font-bold text-[#49352D] transition-colors cursor-pointer"
+            className="pressable min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-xs sm:text-sm font-bold text-[#49352D] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{t.backToDecks}</span>
@@ -281,8 +288,8 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
 
           <button
             type="button"
-            onClick={() => setShowAddCardModal(deck.id)}
-            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-xs sm:text-sm font-bold text-[#49352D] transition-colors cursor-pointer"
+            onClick={() => openAddCardModal(deck.id)}
+            className="pressable min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-xs sm:text-sm font-bold text-[#49352D] cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{t.addCardBtn}</span>
@@ -317,20 +324,19 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
               </span>
               <span>{t.masteryLabel(masteryPct)}</span>
             </div>
-            <div className="w-full h-2.5 rounded-full bg-[#FFFDF9] border border-[#E6D7C8]/70 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${progressFill}`}
-                style={{
-                  width: `${masteryPct > 0 ? Math.max(6, masteryPct) : 0}%`,
-                }}
-              />
-            </div>
+            <ScaleProgressBar
+              percent={masteryPct}
+              minNonZeroPct={6}
+              trackClassName="bg-[#FFFDF9] border border-[#E6D7C8]/70"
+              fillClassName={progressFill}
+              heightClassName="h-2.5"
+            />
           </div>
 
           <button
             type="button"
             onClick={() => onStartDeckStudy(deck.id, selectedStartMode)}
-            className="mt-4 w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#E98F9C] hover:bg-[#DC7D8B] active:scale-[0.99] text-white text-sm sm:text-base font-bold shadow-xs transition-all cursor-pointer"
+            className="pressable mt-4 w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#E98F9C] hover:bg-[#DC7D8B] text-white text-sm sm:text-base font-bold shadow-xs cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>{t.startStudying}</span>
@@ -347,7 +353,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
               type="button"
               onClick={() => onUpdateDirection('zh-to-en')}
               aria-pressed={activeDirection === 'zh-to-en'}
-              className={`min-h-[56px] text-left px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer ${
+              className={`pressable min-h-[56px] text-left px-3.5 py-2.5 rounded-xl border cursor-pointer ${
                 activeDirection === 'zh-to-en'
                   ? 'bg-[#FAD7DC]/65 border-[#E98F9C] text-[#49352D] shadow-2xs'
                   : 'bg-[#FDF7F0] border-[#E6D7C8] text-[#6B5344] hover:border-[#D4BFAE]'
@@ -370,7 +376,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
               type="button"
               onClick={() => onUpdateDirection('en-to-zh')}
               aria-pressed={activeDirection === 'en-to-zh'}
-              className={`min-h-[56px] text-left px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer ${
+              className={`pressable min-h-[56px] text-left px-3.5 py-2.5 rounded-xl border cursor-pointer ${
                 activeDirection === 'en-to-zh'
                   ? 'bg-[#FAD7DC]/65 border-[#E98F9C] text-[#49352D] shadow-2xs'
                   : 'bg-[#FDF7F0] border-[#E6D7C8] text-[#6B5344] hover:border-[#D4BFAE]'
@@ -407,7 +413,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                   type="button"
                   disabled={isDisabled}
                   onClick={() => setSelectedStartMode(opt.id)}
-                  className={`flex-1 min-w-fit min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap shrink-0 tabular-nums ${
+                  className={`pressable-sm flex-1 min-w-fit min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 tabular-nums ${
                     isDisabled
                       ? 'bg-[#FDF7F0] text-[#B3A196] border-[#EAE0D6] cursor-not-allowed'
                       : isSelected
@@ -484,7 +490,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                       type="button"
                       onClick={() => handlePlayPreviewCard(card)}
                       aria-label={`Play ${card.hanzi}`}
-                      className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                      className={`pressable-sm w-9 h-9 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${
                         isThisPlaying
                           ? 'bg-[#E98F9C] text-white scale-105'
                           : 'bg-[#FAD7DC]/70 text-[#49352D] hover:bg-[#F4B5BE]'
@@ -535,7 +541,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => setVisibleLimit((prev) => prev + INITIAL_PREVIEW_LIMIT)}
-                    className="min-h-[40px] px-4 py-2 rounded-full bg-[#FDF7F0] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-xs font-bold text-[#49352D] transition-colors cursor-pointer"
+                    className="pressable min-h-[40px] px-4 py-2 rounded-full bg-[#FDF7F0] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-xs font-bold text-[#49352D] cursor-pointer"
                   >
                     {t.showMoreCards(remainingCount)}
                   </button>
@@ -550,6 +556,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto">
+      <div key={activeDeck ? activeDeck.id : 'decks-grid'} className="view-enter">
       {activeDeck ? (
         renderDeckDetailView(activeDeck)
       ) : (
@@ -576,7 +583,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
 
             <button
               onClick={() => setShowNewDeckModal(true)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#E98F9C] hover:bg-[#DC7D8B] text-white text-xs sm:text-sm font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap"
+              className="pressable min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#E98F9C] hover:bg-[#DC7D8B] text-white text-xs sm:text-sm font-bold shadow-2xs cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4 stroke-[2.6]" />
               <span>{t.newDeck}</span>
@@ -597,7 +604,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`pressable-sm min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'bg-[#49352D] text-[#FFF9F3] border-[#49352D]'
                       : 'bg-[#F8F1E7] text-[#6B5344] border-[#E9D8C8] hover:border-[#C7B2A3]'
@@ -648,7 +655,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                       onSelectDeckDetail(deck.id);
                     }
                   }}
-                  className="rounded-2xl border border-[#E9D8C8] bg-[#FFFDF9] p-4 flex flex-col justify-between transition-all hover:shadow-xs hover:border-[#D9C5B4] cursor-pointer"
+                  className="pressable hover-lift rounded-2xl border border-[#E9D8C8] bg-[#FFFDF9] p-4 flex flex-col justify-between hover:shadow-xs hover:border-[#D9C5B4] cursor-pointer"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -701,14 +708,13 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                       </span>
                       <span>{t.learnedPct(progressPct)}</span>
                     </div>
-                    <div className="w-full h-2 rounded-full bg-[#F8F1E7] border border-[#E9D8C8]/60 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${progressFill}`}
-                        style={{
-                          width: `${progressPct > 0 ? Math.max(6, progressPct) : 0}%`,
-                        }}
-                      />
-                    </div>
+                    <ScaleProgressBar
+                      percent={progressPct}
+                      minNonZeroPct={6}
+                      trackClassName="bg-[#F8F1E7] border border-[#E9D8C8]/60"
+                      fillClassName={progressFill}
+                      heightClassName="h-2"
+                    />
 
                     <div className="mt-3.5 flex items-center gap-2">
                       <button
@@ -717,7 +723,7 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                           e.stopPropagation();
                           onSelectDeckDetail(deck.id);
                         }}
-                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl bg-[#E98F9C] hover:bg-[#DC7D8B] text-white text-xs font-bold transition-colors cursor-pointer"
+                        className="pressable flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl bg-[#E98F9C] hover:bg-[#DC7D8B] text-white text-xs font-bold cursor-pointer"
                       >
                         <span>{t.openDeckBtn}</span>
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -727,10 +733,10 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setShowAddCardModal(deck.id);
+                          openAddCardModal(deck.id);
                         }}
                         aria-label={`${t.addCardTitle} (${deck.title})`}
-                        className="min-h-[42px] inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl bg-[#F8F1E7] hover:bg-[#EFE4D6] border border-[#E9D8C8] text-[#49352D] text-xs font-bold transition-colors cursor-pointer"
+                        className="pressable min-h-[42px] inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl bg-[#F8F1E7] hover:bg-[#EFE4D6] border border-[#E9D8C8] text-[#49352D] text-xs font-bold cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>{t.cardBtn}</span>
@@ -743,263 +749,258 @@ export const DecksSection: React.FC<DecksSectionProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* Modal 1: Neues Deck erstellen */}
-      {showNewDeckModal && (
-        <div
-          className="fixed inset-0 z-50 bg-[#49352D]/35 backdrop-blur-xs flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="new-deck-title"
-        >
-          <div className="w-full max-w-md bg-[#FFF9F3] border-2 border-[#E9D8C8] rounded-3xl p-6 shadow-lg">
-            <div className="flex items-center justify-between mb-4">
-              <h2 id="new-deck-title" className="text-lg font-bold text-[#49352D]">
-                {t.createDeckTitle}
-              </h2>
-              <button
-                onClick={() => setShowNewDeckModal(false)}
-                aria-label={t.cancel}
-                className="w-9 h-9 rounded-full bg-[#F8F1E7] border border-[#E9D8C8] flex items-center justify-center text-[#6B5344] hover:text-[#49352D] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateDeckSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                  {t.deckNameLabel}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={deckTitle}
-                  onChange={(e) => setDeckTitle(e.target.value)}
-                  placeholder={t.deckNamePlaceholder}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                  {t.categoryLabel}
-                </label>
-                <input
-                  type="text"
-                  value={deckCategory}
-                  onChange={(e) => setDeckCategory(e.target.value)}
-                  placeholder="z.B. HSK 1, Alltag, Grammatik"
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                  {t.themeLabel}
-                </label>
-                <select
-                  value={deckTheme}
-                  onChange={(e) => setDeckTheme(e.target.value as DeckTheme)}
-                  className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D]"
-                >
-                  <option value="pink">Baby Pink</option>
-                  <option value="sage">Salbeigrün</option>
-                  <option value="cream">Creme Beige</option>
-                  <option value="lavender">Lavendel</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1.5">
-                  {t.stickerLabel}
-                </label>
-                <div className="grid grid-cols-4 gap-2">
-                  {CUSTOM_DECK_STICKER_CHOICES.map((choice) => {
-                    const selected = deckIllustration === choice.id;
-                    return (
-                      <button
-                        key={choice.id}
-                        type="button"
-                        onClick={() =>
-                          setDeckIllustration(choice.id as DeckIllustrationType)
-                        }
-                        aria-label={choice.label}
-                        className={`flex flex-col items-center justify-center p-2 rounded-2xl border transition-all cursor-pointer ${
-                          selected
-                            ? 'bg-[#FAD7DC]/70 border-[#E38B98] ring-2 ring-[#E38B98]/40'
-                            : 'bg-[#FFFDF9] border-[#E9D8C8] hover:bg-[#F8F1E7]'
-                        }`}
-                      >
-                        <AnimatedMascotScene
-                          mascot={choice.mascotKey}
-                          className="w-11 h-11"
-                          showAccents={false}
-                          idleMotion="none"
-                        />
-                        <span className="text-[10px] font-bold text-[#49352D] mt-1 truncate max-w-full">
-                          {choice.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowNewDeckModal(false)}
-                  className="min-h-[42px] px-4 py-2 rounded-full bg-[#F8F1E7] border border-[#E9D8C8] text-xs font-bold text-[#6B5344] cursor-pointer"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#E98F9C] hover:bg-[#DC7D8B] text-white text-xs font-bold shadow-2xs cursor-pointer"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>{t.saveDeck}</span>
-                </button>
-              </div>
-            </form>
-          </div>
+      <AnimatedModal
+        open={showNewDeckModal}
+        onClose={() => setShowNewDeckModal(false)}
+        labelledBy="new-deck-title"
+        maxWidthClass="max-w-md"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 id="new-deck-title" className="text-lg font-bold text-[#49352D]">
+            {t.createDeckTitle}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setShowNewDeckModal(false)}
+            aria-label={t.cancel}
+            className="pressable-sm w-9 h-9 rounded-full bg-[#F8F1E7] border border-[#E9D8C8] flex items-center justify-center text-[#6B5344] hover:text-[#49352D] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-      )}
+
+        <form onSubmit={handleCreateDeckSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1">
+              {t.deckNameLabel}
+            </label>
+            <input
+              type="text"
+              required
+              value={deckTitle}
+              onChange={(e) => setDeckTitle(e.target.value)}
+              placeholder={t.deckNamePlaceholder}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1">
+              {t.categoryLabel}
+            </label>
+            <input
+              type="text"
+              value={deckCategory}
+              onChange={(e) => setDeckCategory(e.target.value)}
+              placeholder="z.B. HSK 1, Alltag, Grammatik"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1">
+              {t.themeLabel}
+            </label>
+            <select
+              value={deckTheme}
+              onChange={(e) => setDeckTheme(e.target.value as DeckTheme)}
+              className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D]"
+            >
+              <option value="pink">Baby Pink</option>
+              <option value="sage">Salbeigrün</option>
+              <option value="cream">Creme Beige</option>
+              <option value="lavender">Lavendel</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1.5">
+              {t.stickerLabel}
+            </label>
+            <div className="grid grid-cols-4 gap-2">
+              {CUSTOM_DECK_STICKER_CHOICES.map((choice) => {
+                const selected = deckIllustration === choice.id;
+                return (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    onClick={() =>
+                      setDeckIllustration(choice.id as DeckIllustrationType)
+                    }
+                    aria-label={choice.label}
+                    className={`pressable-sm flex flex-col items-center justify-center p-2 rounded-2xl border cursor-pointer ${
+                      selected
+                        ? 'bg-[#FAD7DC]/70 border-[#E38B98] ring-2 ring-[#E38B98]/40'
+                        : 'bg-[#FFFDF9] border-[#E9D8C8] hover:bg-[#F8F1E7]'
+                    }`}
+                  >
+                    <AnimatedMascotScene
+                      mascot={choice.mascotKey}
+                      className="w-11 h-11"
+                      showAccents={false}
+                      idleMotion="none"
+                    />
+                    <span className="text-[10px] font-bold text-[#49352D] mt-1 truncate max-w-full">
+                      {choice.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowNewDeckModal(false)}
+              className="pressable min-h-[42px] px-4 py-2 rounded-full bg-[#F8F1E7] hover:bg-[#EFE4D6] border border-[#E9D8C8] text-xs font-bold text-[#6B5344] cursor-pointer"
+            >
+              {t.cancel}
+            </button>
+            <button
+              type="submit"
+              className="pressable min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#E98F9C] hover:bg-[#DC7D8B] text-white text-xs font-bold shadow-2xs cursor-pointer"
+            >
+              <Check className="w-4 h-4" />
+              <span>{t.saveDeck}</span>
+            </button>
+          </div>
+        </form>
+      </AnimatedModal>
 
       {/* Modal 2: Neue Karte zu Deck hinzufügen */}
-      {showAddCardModal && (
-        <div
-          className="fixed inset-0 z-50 bg-[#49352D]/35 backdrop-blur-xs flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="new-card-title"
-        >
-          <div className="w-full max-w-md bg-[#FFF9F3] border-2 border-[#E9D8C8] rounded-3xl p-6 shadow-lg">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 id="new-card-title" className="text-lg font-bold text-[#49352D]">
-                  {t.addCardTitle}
-                </h2>
-                <p className="text-xs font-semibold text-[#8C7568]">
-                  Deck: {decks.find((d) => d.id === showAddCardModal)?.title}
-                </p>
-              </div>
-              <button
-                onClick={() => setShowAddCardModal(null)}
-                aria-label={t.cancel}
-                className="w-9 h-9 rounded-full bg-[#F8F1E7] border border-[#E9D8C8] flex items-center justify-center text-[#6B5344] hover:text-[#49352D] cursor-pointer"
+      <AnimatedModal
+        open={addCardModalOpen}
+        onClose={() => setAddCardModalOpen(false)}
+        labelledBy="new-card-title"
+        maxWidthClass="max-w-md"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 id="new-card-title" className="text-lg font-bold text-[#49352D]">
+              {t.addCardTitle}
+            </h2>
+            <p className="text-xs font-semibold text-[#8C7568]">
+              Deck: {decks.find((d) => d.id === addCardDeckId)?.title}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAddCardModalOpen(false)}
+            aria-label={t.cancel}
+            className="pressable-sm w-9 h-9 rounded-full bg-[#F8F1E7] border border-[#E9D8C8] flex items-center justify-center text-[#6B5344] hover:text-[#49352D] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleAddCardSubmit} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1">
+              {t.hanziLabel}
+            </label>
+            <input
+              type="text"
+              lang="zh-CN"
+              required
+              value={cardHanzi}
+              onChange={(e) => setCardHanzi(e.target.value)}
+              placeholder="z.B. 苹果 oder 我想喝咖啡。"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] font-chinese text-base font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1">
+              {t.pinyinLabel}
+            </label>
+            <input
+              type="text"
+              value={cardPinyin}
+              onChange={(e) => setCardPinyin(e.target.value)}
+              placeholder="z.B. píngguǒ"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1">
+              {t.englishMeaningLabel}
+            </label>
+            <input
+              type="text"
+              required
+              value={cardEnglish}
+              onChange={(e) => setCardEnglish(e.target.value)}
+              placeholder="e.g. apple"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#6B5344] mb-1">
+              {t.germanMeaningLabel}
+            </label>
+            <input
+              type="text"
+              value={cardGerman}
+              onChange={(e) => setCardGerman(e.target.value)}
+              placeholder="z.B. Apfel (optional)"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#6B5344] mb-1">
+                {t.modeLabel}
+              </label>
+              <select
+                value={cardMode}
+                onChange={(e) => setCardMode(e.target.value as StudyMode)}
+                className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D]"
               >
-                <X className="w-4 h-4" />
-              </button>
+                <option value="vocab">{t.vocabTag}</option>
+                <option value="writing">{t.writingTag}</option>
+                <option value="listening">{t.listeningTag}</option>
+              </select>
             </div>
 
-            <form onSubmit={handleAddCardSubmit} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                  {t.hanziLabel}
-                </label>
-                <input
-                  type="text"
-                  lang="zh-CN"
-                  required
-                  value={cardHanzi}
-                  onChange={(e) => setCardHanzi(e.target.value)}
-                  placeholder="z.B. 苹果 oder 我想喝咖啡。"
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] font-chinese text-base font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                  {t.pinyinLabel}
-                </label>
-                <input
-                  type="text"
-                  value={cardPinyin}
-                  onChange={(e) => setCardPinyin(e.target.value)}
-                  placeholder="z.B. píngguǒ"
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                  {t.englishMeaningLabel}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={cardEnglish}
-                  onChange={(e) => setCardEnglish(e.target.value)}
-                  placeholder="e.g. apple"
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                  {t.germanMeaningLabel}
-                </label>
-                <input
-                  type="text"
-                  value={cardGerman}
-                  onChange={(e) => setCardGerman(e.target.value)}
-                  placeholder="z.B. Apfel (optional)"
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D] focus:outline-none focus:border-[#E98F9C]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                    {t.modeLabel}
-                  </label>
-                  <select
-                    value={cardMode}
-                    onChange={(e) => setCardMode(e.target.value as StudyMode)}
-                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D]"
-                  >
-                    <option value="vocab">{t.vocabTag}</option>
-                    <option value="writing">{t.writingTag}</option>
-                    <option value="listening">{t.listeningTag}</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#6B5344] mb-1">
-                    {t.grammarLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={cardGrammar}
-                    onChange={(e) => setCardGrammar(e.target.value)}
-                    placeholder="Nomen, Verb, Satz..."
-                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D]"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setShowAddCardModal(null)}
-                  className="min-h-[42px] px-4 py-2 rounded-full bg-[#F8F1E7] border border-[#E9D8C8] text-xs font-bold text-[#6B5344] cursor-pointer"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#7F966B] hover:bg-[#6E855B] text-white text-xs font-bold shadow-2xs cursor-pointer"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>{t.addCardBtn}</span>
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-bold text-[#6B5344] mb-1">
+                {t.grammarLabel}
+              </label>
+              <input
+                type="text"
+                value={cardGrammar}
+                onChange={(e) => setCardGrammar(e.target.value)}
+                placeholder="Nomen, Verb, Satz..."
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#FFFDF9] border border-[#E9D8C8] text-sm font-bold text-[#49352D]"
+              />
+            </div>
           </div>
-        </div>
-      )}
+
+          <div className="pt-2 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setAddCardModalOpen(false)}
+              className="pressable min-h-[42px] px-4 py-2 rounded-full bg-[#F8F1E7] hover:bg-[#EFE4D6] border border-[#E9D8C8] text-xs font-bold text-[#6B5344] cursor-pointer"
+            >
+              {t.cancel}
+            </button>
+            <button
+              type="submit"
+              className="pressable min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#7F966B] hover:bg-[#6E855B] text-white text-xs font-bold shadow-2xs cursor-pointer"
+            >
+              <Check className="w-4 h-4" />
+              <span>{t.addCardBtn}</span>
+            </button>
+          </div>
+        </form>
+      </AnimatedModal>
     </div>
   );
 };

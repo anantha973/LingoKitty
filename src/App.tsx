@@ -398,7 +398,7 @@ export default function App() {
       setStudyInitialMode(initialMode);
       setStudyReturnToDetail(fromDeckDetail);
       setActiveSection('study');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
     },
     []
   );
@@ -406,7 +406,7 @@ export default function App() {
   const handleOpenDeckDetail = useCallback((deckId: string) => {
     setActiveDeckDetailId(deckId);
     setActiveSection('decks');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   }, []);
 
   const handleNavigate = useCallback((section: AppSection) => {
@@ -417,7 +417,7 @@ export default function App() {
       setStudyReturnToDetail(false);
     }
     setActiveSection(section);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   }, []);
 
   const handleBackFromStudy = useCallback(() => {
@@ -427,7 +427,7 @@ export default function App() {
     } else {
       setActiveSection('home');
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   }, [studyReturnToDetail, selectedDeckId]);
 
   const handleUpdateDirection = useCallback((defaultDirection: StudyDirection) => {
@@ -653,76 +653,81 @@ export default function App() {
             : 'px-4 pt-5 pb-24'
         }`}
       >
-        {activeSection === 'home' && (
-          <HomeDashboard
-            decks={decks}
-            cards={cards}
-            stats={stats}
-            srsMap={srsMap}
-            placement={placement}
-            uiLanguage={uiLang}
-            onStartStudy={(deckId) => handleStartStudy(deckId, 'all', false)}
-            onOpenDeckDetail={handleOpenDeckDetail}
-            onOpenDecks={() => handleNavigate('decks')}
-            onOpenPlacement={() => setShowPlacementModal(true)}
-          />
-        )}
+        <div key={activeSection} className="view-enter">
+          {activeSection === 'home' && (
+            <HomeDashboard
+              decks={decks}
+              cards={cards}
+              stats={stats}
+              srsMap={srsMap}
+              placement={placement}
+              uiLanguage={uiLang}
+              onStartStudy={(deckId) => handleStartStudy(deckId, 'all', false)}
+              onOpenDeckDetail={handleOpenDeckDetail}
+              onOpenDecks={() => handleNavigate('decks')}
+              onOpenPlacement={() => setShowPlacementModal(true)}
+            />
+          )}
 
-        {activeSection === 'study' && (
-          <StudySection
-            decks={decks}
-            cards={cards}
-            srsMap={srsMap}
-            selectedDeckId={selectedDeckId}
-            initialModeFilter={studyInitialMode}
-            onSelectDeck={setSelectedDeckId}
-            settings={settings}
-            onTogglePinyin={handleTogglePinyin}
-            onRateCard={handleRateCard}
-            onBackHome={handleBackFromStudy}
-            onOpenSettings={() => handleNavigate('settings')}
-          />
-        )}
+          {activeSection === 'study' && (
+            <StudySection
+              decks={decks}
+              cards={cards}
+              srsMap={srsMap}
+              selectedDeckId={selectedDeckId}
+              initialModeFilter={studyInitialMode}
+              onSelectDeck={setSelectedDeckId}
+              settings={settings}
+              onTogglePinyin={handleTogglePinyin}
+              onRateCard={handleRateCard}
+              onBackHome={handleBackFromStudy}
+              onOpenSettings={() => handleNavigate('settings')}
+            />
+          )}
 
-        {activeSection === 'decks' && (
-          <DecksSection
-            decks={decks}
-            cards={cards}
-            srsMap={srsMap}
-            selectedDeckId={activeDeckDetailId}
-            onSelectDeckDetail={setActiveDeckDetailId}
-            studyDirection={settings.defaultDirection}
-            onUpdateDirection={handleUpdateDirection}
-            uiLanguage={uiLang}
-            onStartDeckStudy={(deckId, mode) =>
-              handleStartStudy(deckId, mode ?? 'all', true)
-            }
-            onCreateDeck={handleCreateDeck}
-            onAddCard={handleAddCard}
-          />
-        )}
+          {activeSection === 'decks' && (
+            <DecksSection
+              decks={decks}
+              cards={cards}
+              srsMap={srsMap}
+              selectedDeckId={activeDeckDetailId}
+              onSelectDeckDetail={(deckId) => {
+                setActiveDeckDetailId(deckId);
+                window.scrollTo(0, 0);
+              }}
+              studyDirection={settings.defaultDirection}
+              onUpdateDirection={handleUpdateDirection}
+              uiLanguage={uiLang}
+              onStartDeckStudy={(deckId, mode) =>
+                handleStartStudy(deckId, mode ?? 'all', true)
+              }
+              onCreateDeck={handleCreateDeck}
+              onAddCard={handleAddCard}
+            />
+          )}
 
-        {activeSection === 'progress' && (
-          <ProgressSection
-            decks={decks}
-            cards={cards}
-            stats={stats}
-            srsMap={srsMap}
-            uiLanguage={uiLang}
-          />
-        )}
+          {activeSection === 'progress' && (
+            <ProgressSection
+              decks={decks}
+              cards={cards}
+              stats={stats}
+              srsMap={srsMap}
+              uiLanguage={uiLang}
+            />
+          )}
 
-        {activeSection === 'settings' && (
-          <SettingsSection
-            settings={settings}
-            onUpdateDirection={handleUpdateDirection}
-            onToggleMode={handleToggleMode}
-            onTogglePinyin={handleTogglePinyin}
-            onUpdateThemeAccent={handleUpdateThemeAccent}
-            onUpdateUiLanguage={handleUpdateUiLanguage}
-            onResetDemoData={handleResetDemoData}
-          />
-        )}
+          {activeSection === 'settings' && (
+            <SettingsSection
+              settings={settings}
+              onUpdateDirection={handleUpdateDirection}
+              onToggleMode={handleToggleMode}
+              onTogglePinyin={handleTogglePinyin}
+              onUpdateThemeAccent={handleUpdateThemeAccent}
+              onUpdateUiLanguage={handleUpdateUiLanguage}
+              onResetDemoData={handleResetDemoData}
+            />
+          )}
+        </div>
       </main>
 
       {activeSection !== 'study' && (
@@ -733,14 +738,13 @@ export default function App() {
         />
       )}
 
-      {showPlacementModal && (
-        <PlacementQuizModal
-          questions={PLACEMENT_QUESTIONS}
-          uiLanguage={uiLang}
-          onClose={() => setShowPlacementModal(false)}
-          onComplete={handleCompletePlacement}
-        />
-      )}
+      <PlacementQuizModal
+        open={showPlacementModal}
+        questions={PLACEMENT_QUESTIONS}
+        uiLanguage={uiLang}
+        onClose={() => setShowPlacementModal(false)}
+        onComplete={handleCompletePlacement}
+      />
     </div>
   );
 }

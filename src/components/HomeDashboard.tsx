@@ -27,6 +27,7 @@ import {
 import { AnimatedMascotScene } from './AnimatedMascotScene';
 import { getUiStrings } from '../data/uiStrings';
 import { getCardProgressSummary } from '../utils/srsEngine';
+import { ScaleProgressBar } from './MotionPrimitives';
 
 interface HomeDashboardProps {
   decks: Deck[];
@@ -121,7 +122,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <div className="mt-4 flex flex-wrap items-center gap-2.5">
                 <button
                   onClick={() => onStartStudy()}
-                  className="inline-flex items-center justify-center gap-2.5 px-6 py-2.5 rounded-full bg-[#E38B98] hover:bg-[#D87A88] active:scale-[0.99] text-white font-bold text-sm shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                  className="pressable inline-flex items-center justify-center gap-2.5 px-6 py-2.5 rounded-full bg-[#E38B98] hover:bg-[#D87A88] text-white font-bold text-sm shadow-xs cursor-pointer whitespace-nowrap"
                 >
                   <span>{t.studyNow}</span>
                   <Play className="w-3.5 h-3.5 fill-current" />
@@ -129,7 +130,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
                 <button
                   onClick={onOpenPlacement}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FDF7F0] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-[#49352D] font-bold text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap"
+                  className="pressable inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FDF7F0] hover:bg-[#F5E9DC] border border-[#E6D7C8] text-[#49352D] font-bold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
                 >
                   {placement.completed ? (
                     <>
@@ -181,7 +182,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
           <button
             onClick={onOpenPlacement}
-            className="shrink-0 px-4 py-2 rounded-full bg-[#E3ECD6] hover:bg-[#D4E2C1] border border-[#C5D4B3] text-xs font-bold text-[#49352D] cursor-pointer whitespace-nowrap"
+            className="pressable shrink-0 px-4 py-2 rounded-full bg-[#E3ECD6] hover:bg-[#D4E2C1] border border-[#C5D4B3] text-xs font-bold text-[#49352D] cursor-pointer whitespace-nowrap"
           >
             {placement.completed ? t.retest : t.startTest}
           </button>
@@ -232,7 +233,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <h2 className="text-lg font-bold text-[#49352D]">{t.myDecks}</h2>
             <button
               onClick={onOpenDecks}
-              className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#6B5344] hover:text-[#49352D] transition-colors cursor-pointer"
+              className="pressable inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#6B5344] hover:text-[#49352D] cursor-pointer"
             >
               <span>{t.viewAll}</span>
               <ArrowRight className="w-4 h-4" />
@@ -259,7 +260,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <button
                   key={deck.id}
                   onClick={() => onOpenDeckDetail(deck.id)}
-                  className={`group text-left relative overflow-hidden rounded-2xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-xs cursor-pointer flex flex-col justify-between min-h-[126px] ${cardBg}`}
+                  className={`pressable hover-lift group text-left relative overflow-hidden rounded-2xl border p-4 hover:shadow-xs cursor-pointer flex flex-col justify-between min-h-[126px] ${cardBg}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="z-10">
@@ -271,7 +272,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       </h3>
                     </div>
 
-                    <div className="shrink-0 -mt-1 -mr-1 transition-transform group-hover:scale-105">
+                    <div className="shrink-0 -mt-1 -mr-1 transition-transform duration-180 ease-out group-hover-scale">
                       {renderDeckIllustration(deck.illustration)}
                     </div>
                   </div>
@@ -280,14 +281,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     <p className="text-xs font-semibold text-[#6B5344] tabular-nums mb-1.5">
                       {learned} / {total} {t.cardsWord}
                     </p>
-                    <div className={`w-full h-2 rounded-full overflow-hidden ${barTrack}`}>
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${barFill}`}
-                        style={{
-                          width: `${progressPct > 0 ? Math.max(6, progressPct) : 0}%`,
-                        }}
-                      />
-                    </div>
+                    <ScaleProgressBar
+                      percent={progressPct}
+                      trackClassName={barTrack}
+                      fillClassName={barFill}
+                      heightClassName="h-2"
+                    />
                   </div>
                 </button>
               );

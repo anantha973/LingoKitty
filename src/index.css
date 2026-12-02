@@ -14,6 +14,11 @@
     --text-muted: #8C7568;
     --border-warm: #E9D8C8;
     --border-pink: #E8B8C0;
+
+    /* Emil design-engineering custom easing curves */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   }
 
   body {
@@ -36,6 +41,292 @@
     scrollbar-width: none;
   }
 }
+
+/* ============================================================
+   Tactile Press & Touch-Safe Hover Primitives
+   ============================================================ */
+
+.pressable {
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    opacity 150ms ease;
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pressable-sm {
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    opacity 150ms ease;
+}
+
+.pressable-sm:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift:hover:not(:active) {
+    transform: translate3d(0, -2px, 0);
+  }
+
+  .hover-scale:hover:not(:active) {
+    transform: scale(1.05);
+  }
+
+  .group:hover .group-hover-scale {
+    transform: scale(1.05);
+  }
+}
+
+/* ============================================================
+   Compositor-Only UI Transitions (View, Card, Disclosures)
+   ============================================================ */
+
+@keyframes viewSettleIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.view-enter {
+  animation: viewSettleIn 160ms var(--ease-out) both;
+}
+
+@keyframes cardRevealIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0px);
+  }
+}
+
+.card-reveal-enter {
+  animation: cardRevealIn 165ms var(--ease-out) both;
+}
+
+.card-reveal-enter[data-instant="true"] {
+  animation: none;
+}
+
+@keyframes cardHandoffIn {
+  from {
+    opacity: 0.45;
+    transform: translate3d(10px, 0, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.card-handoff {
+  animation: cardHandoffIn 175ms var(--ease-out) both;
+}
+
+.card-handoff[data-instant="true"] {
+  animation: none;
+}
+
+@keyframes actionSlotIn {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+.action-slot-enter {
+  animation: actionSlotIn 160ms var(--ease-out) both;
+}
+
+.action-slot-enter[data-instant="true"] {
+  animation: none;
+}
+
+/* Smooth CSS grid-row collapse/expand for optional disclosures */
+.collapsible-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 180ms var(--ease-out),
+    opacity 150ms ease;
+}
+
+.collapsible-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.collapsible-grid[data-instant="true"] {
+  transition-duration: 0ms;
+}
+
+.collapsible-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* ============================================================
+   Origin-Aware Popovers, Centered Modals & Skip-Delay Tooltips
+   ============================================================ */
+
+.popover-surface {
+  transform-origin: top left;
+  opacity: 0;
+  transform: scale(0.96) translate3d(0, -4px, 0);
+  pointer-events: none;
+  transition:
+    transform 130ms var(--ease-out),
+    opacity 130ms var(--ease-out);
+}
+
+.popover-surface[data-state="open"] {
+  opacity: 1;
+  transform: scale(1) translate3d(0, 0, 0);
+  pointer-events: auto;
+  transition:
+    transform 180ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+
+.modal-backdrop {
+  opacity: 0;
+  transition: opacity 170ms var(--ease-out);
+}
+
+.modal-backdrop[data-state="open"] {
+  opacity: 1;
+  transition: opacity 220ms var(--ease-drawer);
+}
+
+.modal-surface {
+  transform-origin: center center;
+  opacity: 0;
+  transform: scale(0.96) translate3d(0, 6px, 0);
+  transition:
+    transform 170ms var(--ease-out),
+    opacity 160ms var(--ease-out);
+}
+
+.modal-surface[data-state="open"] {
+  opacity: 1;
+  transform: scale(1) translate3d(0, 0, 0);
+  transition:
+    transform 220ms var(--ease-drawer),
+    opacity 200ms var(--ease-out);
+}
+
+.tooltip-surface {
+  transform-origin: bottom center;
+  opacity: 0;
+  transform: translate3d(-50%, 3px, 0) scale(0.97);
+  transition:
+    transform 125ms var(--ease-out),
+    opacity 125ms var(--ease-out);
+}
+
+.tooltip-surface[data-state="open"] {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+.tooltip-surface[data-instant="true"] {
+  transition-duration: 0ms;
+}
+
+/* GPU-composited progress bars using scaleX */
+.progress-fill-scale {
+  transform-origin: left center;
+  transition: transform 260ms var(--ease-out);
+  will-change: transform;
+}
+
+/* Hold-to-Reset asymmetric clip-path veil */
+.hold-reset-btn {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.hold-reset-veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  background-color: #E38B98;
+  color: #FFFDF9;
+  pointer-events: none;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 200ms var(--ease-out);
+}
+
+.hold-reset-btn[data-holding="true"] .hold-reset-veil {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 1.6s linear;
+}
+
+/* Rare celebration stagger (non-uniform delays, never blocks clicks) */
+@keyframes celebrationItemIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.stagger-item {
+  animation: celebrationItemIn 240ms var(--ease-out) both;
+}
+
+.stagger-item:nth-child(1) {
+  animation-delay: 0ms;
+}
+.stagger-item:nth-child(2) {
+  animation-delay: 45ms;
+}
+.stagger-item:nth-child(3) {
+  animation-delay: 85ms;
+}
+.stagger-item:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+/* ============================================================
+   Ambient Mascot & Audio Keyframes
+   ============================================================ */
 
 @keyframes soundWavePulse {
   0%, 100% {
@@ -154,10 +445,10 @@
     transform: translate3d(0, 0, 0) scale(1);
   }
   30% {
-    transform: translate3d(0, -10px, 0) scale(1.08);
+    transform: translate3d(0, -8px, 0) scale(1.06);
   }
   65% {
-    transform: translate3d(0, 2px, 0) scale(0.97);
+    transform: translate3d(0, 2px, 0) scale(0.98);
   }
   100% {
     transform: translate3d(0, 0, 0) scale(1);
@@ -165,7 +456,20 @@
 }
 
 .animate-celebrate-hop {
-  animation: celebrateHop 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: celebrateHop 420ms var(--ease-out);
+}
+
+/* ============================================================
+   Accessibility: Reduced Motion (Gentle Fades, No Movement)
+   ============================================================ */
+
+@keyframes reducedFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -181,4 +485,43 @@
     animation: none !important;
     transform: none !important;
   }
+
+  .view-enter,
+  .card-reveal-enter,
+  .card-handoff,
+  .action-slot-enter,
+  .stagger-item {
+    animation: reducedFadeIn 150ms ease both;
+    animation-delay: 0ms !important;
+  }
+
+  .card-reveal-enter[data-instant="true"],
+  .card-handoff[data-instant="true"],
+  .action-slot-enter[data-instant="true"] {
+    animation: none;
+  }
+
+  .pressable:active:not(:disabled),
+  .pressable-sm:active:not(:disabled),
+  .hover-lift:hover,
+  .hover-scale:hover,
+  .group:hover .group-hover-scale {
+    transform: none !important;
+  }
+
+  .popover-surface,
+  .popover-surface[data-state="open"],
+  .modal-surface,
+  .modal-surface[data-state="open"],
+  .tooltip-surface,
+  .tooltip-surface[data-state="open"] {
+    transform: none;
+    transition: opacity 150ms ease;
+  }
+
+  .tooltip-surface,
+  .tooltip-surface[data-state="open"] {
+    transform: translate3d(-50%, 0, 0);
+  }
 }
+

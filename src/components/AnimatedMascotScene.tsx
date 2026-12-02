@@ -66,21 +66,30 @@ export const AnimatedMascotScene: React.FC<AnimatedMascotSceneProps> = ({
     <div
       className={`relative inline-flex items-center justify-center select-none ${className}`}
     >
-      {showAccents &&
-        activeOrbit !== 'none' &&
+      {activeOrbit !== 'none' &&
         activeAccents.slice(0, ACCENT_SLOTS.length).map((accentKey, idx) => {
           const slot = ACCENT_SLOTS[idx];
           const accent = ACCENT_REGISTRY[accentKey];
           return (
-            <img
+            <div
               key={`${accentKey}-${idx}`}
-              src={accent.src}
-              alt=""
-              aria-hidden="true"
-              decoding="async"
-              style={{ animationDelay: slot.delay }}
-              className={`pointer-events-none absolute z-10 object-contain drop-shadow-[0_1px_1px_rgba(73,53,45,0.12)] ${slot.posClass} ${slot.sizeClass} ${getOrbitClass()}`}
-            />
+              className={`pointer-events-none absolute z-10 transition-[opacity,transform] duration-150 ease-out ${
+                slot.posClass
+              } ${slot.sizeClass} ${
+                showAccents ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
+              }`}
+            >
+              <img
+                src={accent.src}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                style={{ animationDelay: slot.delay }}
+                className={`w-full h-full object-contain drop-shadow-[0_1px_1px_rgba(73,53,45,0.12)] ${
+                  showAccents ? getOrbitClass() : ''
+                }`}
+              />
+            </div>
           );
         })}
 
@@ -93,7 +102,7 @@ export const AnimatedMascotScene: React.FC<AnimatedMascotSceneProps> = ({
         </div>
       ) : (
         <img
-          key={celebrateTrigger ? String(celebrateTrigger) : meta.src}
+          key={meta.src}
           src={meta.src}
           alt={meta.alt}
           decoding="async"
