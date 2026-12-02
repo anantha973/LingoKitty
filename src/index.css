@@ -255,6 +255,62 @@
   transition-duration: 0ms;
 }
 
+/* Eliminate accidental text-selection / pink mobile tap-highlight on interactive flashcards */
+.card-tap-clean {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Smooth 40/60 split choreography: centered front -> compact top 40% + spacious bottom 60% */
+.prompt-stage {
+  flex-basis: 100%;
+  transition:
+    flex-basis 240ms var(--ease-out),
+    padding 240ms var(--ease-out);
+}
+
+.prompt-stage[data-revealed="true"] {
+  flex-basis: 38%;
+}
+
+.prompt-stage[data-instant="true"] {
+  transition-duration: 0ms;
+}
+
+.prompt-hanzi {
+  transform: scale(1);
+  transform-origin: center center;
+  transition: transform 240ms var(--ease-out);
+  will-change: transform;
+}
+
+.prompt-hanzi[data-compact="true"] {
+  transform: scale(0.72);
+}
+
+.prompt-hanzi[data-instant="true"] {
+  transition-duration: 0ms;
+}
+
+.answer-stage {
+  flex-basis: 0%;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    flex-basis 240ms var(--ease-out),
+    opacity 190ms var(--ease-out);
+}
+
+.answer-stage[data-revealed="true"] {
+  flex-basis: 62%;
+  opacity: 1;
+}
+
+.answer-stage[data-instant="true"] {
+  transition-duration: 0ms;
+}
+
 /* ============================================================
    Origin-Aware Popovers, Centered Modals & Skip-Delay Tooltips
    ============================================================ */
@@ -620,6 +676,18 @@
 
   .mascot-stamp[data-instant="true"] {
     transition-duration: 0ms;
+  }
+
+  .prompt-stage,
+  .prompt-stage[data-revealed="true"],
+  .prompt-hanzi,
+  .prompt-hanzi[data-compact="true"] {
+    transition: none;
+  }
+
+  .answer-stage,
+  .answer-stage[data-revealed="true"] {
+    transition: opacity 150ms ease;
   }
 }
 

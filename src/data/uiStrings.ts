@@ -117,6 +117,9 @@ export function getUiStrings(lang: UiLanguage = 'en') {
       tapToRevealListen: isEn
         ? 'Tap card or swipe up to reveal'
         : 'Tippen oder nach oben wischen',
+      tapForDetails: isEn
+        ? 'Tap or swipe up for'
+        : 'Tippen oder wischen für',
       tapAgainGerman: isEn
         ? 'Tap or swipe up for German'
         : 'Tippen oder wischen für Deutsch',

@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   BookOpen,
   Pencil,
   Headphones,
@@ -69,7 +70,7 @@ interface StudyQueueItem {
   mode: StudyMode;
 }
 
-type CardDetailTab = 'example' | 'notes' | 'german';
+type RevealStage = 0 | 1 | 2;
 
 function normalizeHanziForCheck(value: string): string {
   return value
@@ -101,9 +102,9 @@ export const StudySection: React.FC<StudySectionProps> = ({
   const t = getUiStrings(settings.uiLanguage ?? 'en').study;
   const activeDirection = normalizeStudyDirection(settings.defaultDirection);
   const [activeModeFilter, setActiveModeFilter] = useState<SessionModeFilter>(initialModeFilter);
-  const [isRevealed, setIsRevealed] = useState(false);
-  const [activeDetail, setActiveDetail] = useState<CardDetailTab | null>(null);
+  const [revealStage, setRevealStage] = useState<RevealStage>(0);
   const [showFrontGermanHint, setShowFrontGermanHint] = useState(false);
+  const isRevealed = revealStage >= 1;
   const [isShuffled, setIsShuffled] = useState(false);
   const [slowAudio, setSlowAudio] = useState(false);
   const [writingInput, setWritingInput] = useState('');
@@ -256,8 +257,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
         isShuffled
       )
     );
-    setIsRevealed(false);
-    setActiveDetail(null);
+    setRevealStage(0);
     setShowFrontGermanHint(false);
     setWritingInput('');
     setWritingSubmitted(false);
@@ -290,8 +290,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
 
   // Reset per-card UI and prefetch next card's audio
   useEffect(() => {
-    setIsRevealed(false);
-    setActiveDetail(null);
+    setRevealStage(0);
     setShowFrontGermanHint(false);
     setWritingInput('');
     setWritingSubmitted(false);
@@ -374,16 +373,21 @@ export const StudySection: React.FC<StudySectionProps> = ({
     if (e) e.preventDefault();
     setLastInputMode('pointer');
     setWritingSubmitted(true);
-    setIsRevealed(true);
+    setRevealStage(1);
     playCurrentMandarin();
   };
 
   const handleRevealAnswer = (modality: 'pointer' | 'keyboard' = 'pointer') => {
     setLastInputMode(modality);
-    setIsRevealed(true);
+    setRevealStage(1);
     if (currentCard && effectiveMode === 'listening') {
       playCurrentMandarin();
     }
+  };
+
+  const handleRevealDetails = (modality: 'pointer' | 'keyboard' = 'pointer') => {
+    setLastInputMode(modality);
+    setRevealStage(2);
   };
 
   const handleRateAndAdvance = (
@@ -399,7 +403,22 @@ export const StudySection: React.FC<StudySectionProps> = ({
     setCardTransitionSeq((seq) => seq + 1);
   };
 
-  // Keyboard shortcuts (Space/Enter to reveal, 1-5 to rate) — always 0ms instant
+  const currentCardHasExtraDetails = useMemo(() => {
+    if (!currentCard) return false;
+    const hasEx = Boolean(currentCard.exampleSentence);
+    const hasNote = Boolean(
+      (settings.uiLanguage === 'de' && currentCard.bridgeNoteDe) ||
+        currentCard.bridgeNote
+    );
+    const hasDe = Boolean(
+      currentCard.english &&
+        currentCard.german &&
+        currentCard.german !== currentCard.english
+    );
+    return hasEx || hasNote || hasDe;
+  }, [currentCard, settings.uiLanguage]);
+
+  // Keyboard shortcuts (Space/Enter: 1st press meaning -> 2nd press details, 1-5 to rate) — always 0ms instant
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -408,10 +427,15 @@ export const StudySection: React.FC<StudySectionProps> = ({
       }
       if (!currentCard || loopState.phase === 'done') return;
 
-      if (!isRevealed && (e.code === 'Space' || e.key === 'Enter')) {
-        e.preventDefault();
-        handleRevealAnswer('keyboard');
-      } else if (isRevealed && ['1', '2', '3', '4', '5'].includes(e.key)) {
+      if (e.code === 'Space' || e.key === 'Enter') {
+        if (revealStage === 0) {
+          e.preventDefault();
+          handleRevealAnswer('keyboard');
+        } else if (revealStage === 1 && currentCardHasExtraDetails) {
+          e.preventDefault();
+          handleRevealDetails('keyboard');
+        }
+      } else if (revealStage >= 1 && ['1', '2', '3', '4', '5'].includes(e.key)) {
         e.preventDefault();
         handleRateAndAdvance(e.key as RatingKey, 'keyboard');
       }
@@ -419,7 +443,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentCard, isRevealed, loopState.phase, settings.defaultDirection]);
+  }, [currentCard, revealStage, currentCardHasExtraDetails, loopState.phase, settings.defaultDirection]);
 
   const getCornerMascot = (card: Flashcard, mode: StudyMode) => {
     if (mode === 'writing') return 'artistKitty' as const;
@@ -777,181 +801,130 @@ export const StudySection: React.FC<StudySectionProps> = ({
                   const hasExampleDetail = Boolean(currentCard.exampleSentence);
                   const hasNotesDetail = Boolean(bridgeNoteText);
                   const hasGermanDetail = Boolean(secondaryGerman);
-                  const firstAvailableDetail: CardDetailTab | null = hasExampleDetail
-                    ? 'example'
-                    : hasNotesDetail
-                    ? 'notes'
-                    : hasGermanDetail
-                    ? 'german'
-                    : null;
+                  const hasAnyDetail = hasExampleDetail || hasNotesDetail || hasGermanDetail;
 
-                  const toggleDetailTab = (
-                    tab: CardDetailTab,
-                    modality: 'pointer' | 'keyboard' = 'pointer'
-                  ) => {
-                    setLastInputMode(modality);
-                    setActiveDetail((prev) => (prev === tab ? null : tab));
-                  };
+                  const availableDetailLabels = [
+                    hasExampleDetail ? t.exampleLabel : null,
+                    hasNotesDetail ? t.notesChip : null,
+                    hasGermanDetail ? t.showGermanBtn : null,
+                  ].filter(Boolean) as string[];
 
                   const advanceCardDisclosure = (modality: 'pointer' | 'keyboard' = 'pointer') => {
-                    if (!isRevealed) {
+                    if (revealStage === 0) {
                       handleRevealAnswer(modality);
-                    } else if (activeDetail === null && firstAvailableDetail) {
-                      setLastInputMode(modality);
-                      setActiveDetail(firstAvailableDetail);
+                    } else if (revealStage === 1 && hasAnyDetail) {
+                      handleRevealDetails(modality);
                     }
                   };
 
-                  const renderDetailDisclosure = () => {
-                    if (!hasExampleDetail && !hasNotesDetail && !hasGermanDetail) {
-                      return null;
-                    }
-
-                    const chipBase =
-                      'pressable-sm min-h-[34px] px-3 py-1 rounded-full border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap';
-                    const chipInactive =
-                      'bg-transparent border-[#DFCFC0] text-[#6B5344] hover:bg-[#EFE5D8]/60 hover:text-[#49352D]';
-                    const chipActive =
-                      'bg-[#49352D] border-[#49352D] text-[#FFFDF9]';
+                  const renderStage2Details = () => {
+                    if (!hasAnyDetail) return null;
 
                     return (
-                      <div
-                        className="mt-4 w-full max-w-md mx-auto flex flex-col items-center"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex items-center justify-center flex-wrap gap-1.5">
-                          {hasExampleDetail && (
-                            <button
-                              type="button"
-                              aria-expanded={activeDetail === 'example'}
-                              onClick={() => toggleDetailTab('example', 'pointer')}
-                              className={`${chipBase} ${
-                                activeDetail === 'example' ? chipActive : chipInactive
-                              }`}
-                            >
-                              <span>{t.exampleLabel}</span>
-                            </button>
-                          )}
-
-                          {hasNotesDetail && (
-                            <button
-                              type="button"
-                              aria-expanded={activeDetail === 'notes'}
-                              onClick={() => toggleDetailTab('notes', 'pointer')}
-                              className={`${chipBase} ${
-                                activeDetail === 'notes' ? chipActive : chipInactive
-                              }`}
-                            >
-                              {isDivergent && (
-                                <span
-                                  aria-hidden="true"
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                    activeDetail === 'notes'
-                                      ? 'bg-[#F5C58A]'
-                                      : 'bg-[#C9813A]'
-                                  }`}
-                                />
-                              )}
-                              <span>{t.notesChip}</span>
-                            </button>
-                          )}
-
-                          {hasGermanDetail && (
-                            <button
-                              type="button"
-                              aria-expanded={activeDetail === 'german'}
-                              onClick={() => toggleDetailTab('german', 'pointer')}
-                              className={`${chipBase} ${
-                                activeDetail === 'german' ? chipActive : chipInactive
-                              }`}
-                            >
-                              <span>{t.showGermanBtn}</span>
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Open-stationery hairline drawers — zero nested boxes */}
-                        {hasExampleDetail && currentCard.exampleSentence && (
-                          <CollapsibleRow
-                            open={activeDetail === 'example'}
-                            instant={isInstantInput}
-                            className="w-full"
+                      <div className="w-full max-w-md mx-auto flex flex-col items-center">
+                        {/* Stage 1 subtle cue -> invites 2nd tap / swipe up */}
+                        {revealStage === 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRevealDetails('pointer');
+                            }}
+                            className="pressable-sm mt-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold text-[#8C7568] hover:text-[#49352D] hover:bg-[#EFE5D8]/60 cursor-pointer"
                           >
-                            <div
-                              className={`mt-3 pt-3 border-t ${modeMeta.hairlineColor} w-full text-center px-1`}
-                            >
-                              <div className="flex items-center justify-center gap-2">
-                                <p className="font-chinese text-sm sm:text-base font-bold text-[#49352D] leading-snug select-all">
-                                  {currentCard.exampleSentence.hanzi}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (currentCard.exampleSentence) {
-                                      playExampleSentence(currentCard.exampleSentence);
-                                    }
-                                  }}
-                                  aria-label={t.playExampleLabel}
-                                  title={t.playExampleLabel}
-                                  className="pressable-sm w-8 h-8 rounded-full bg-[#FAD7DC]/75 hover:bg-[#F4B5BE] text-[#49352D] flex items-center justify-center cursor-pointer shrink-0"
-                                >
-                                  <Volume2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                              {currentCard.exampleSentence.pinyin && (
-                                <p className="text-xs font-medium text-[#8C7568] mt-1 leading-snug">
-                                  {currentCard.exampleSentence.pinyin}
-                                </p>
-                              )}
-                              {currentCard.exampleSentence.english && (
-                                <p className="text-xs sm:text-[13px] font-semibold text-[#5E473B] mt-0.5 leading-snug">
-                                  {currentCard.exampleSentence.english}
-                                </p>
-                              )}
-                            </div>
-                          </CollapsibleRow>
+                            <ChevronUp className="w-3.5 h-3.5 text-[#A48F82]" />
+                            {isDivergent && hasNotesDetail && (
+                              <span
+                                aria-hidden="true"
+                                className="w-1.5 h-1.5 rounded-full bg-[#C9813A] shrink-0"
+                              />
+                            )}
+                            <span>
+                              {t.tapForDetails} {availableDetailLabels.join(' · ')}
+                            </span>
+                          </button>
                         )}
 
-                        {hasNotesDetail && bridgeNoteText && (
-                          <CollapsibleRow
-                            open={activeDetail === 'notes'}
-                            instant={isInstantInput}
-                            className="w-full"
-                          >
-                            <div
-                              className={`mt-3 pt-3 border-t ${modeMeta.hairlineColor} w-full text-center px-2`}
-                            >
-                              {isDivergent && (
-                                <p className="text-[11px] font-bold text-[#9A5D24] mb-0.5">
-                                  {t.cantoneseDiff}
-                                </p>
-                              )}
-                              <p className="text-xs sm:text-[13px] font-semibold text-[#5E473B] leading-relaxed">
-                                {bridgeNoteText}
-                              </p>
-                            </div>
-                          </CollapsibleRow>
-                        )}
-
-                        {hasGermanDetail && secondaryGerman && (
-                          <CollapsibleRow
-                            open={activeDetail === 'german'}
-                            instant={isInstantInput}
-                            className="w-full"
-                          >
-                            <div
-                              className={`mt-3 pt-3 border-t ${modeMeta.hairlineColor} w-full text-center px-2`}
-                            >
-                              <p className="text-sm sm:text-base font-semibold text-[#5E473B]">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#9C877B] mr-1.5">
+                        {/* Stage 2: All secondary details cleanly laid out on open stationery (zero nested boxes, no awkward scrolling) */}
+                        <CollapsibleRow
+                          open={revealStage >= 2}
+                          instant={isInstantInput}
+                          className="w-full"
+                        >
+                          <div className="mt-2.5 w-full flex flex-col items-center text-center">
+                            {hasGermanDetail && secondaryGerman && (
+                              <p className="text-xs sm:text-[13px] font-semibold text-[#6B5344]">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#9C877B] mr-1.5">
                                   DE
                                 </span>
                                 {secondaryGerman}
                               </p>
-                            </div>
-                          </CollapsibleRow>
-                        )}
+                            )}
+
+                            {hasExampleDetail && currentCard.exampleSentence && (
+                              <div
+                                className={`w-full ${
+                                  hasGermanDetail
+                                    ? `mt-2 pt-2 border-t ${modeMeta.hairlineColor}`
+                                    : `pt-2 border-t ${modeMeta.hairlineColor}`
+                                }`}
+                              >
+                                <div className="flex items-center justify-center gap-2">
+                                  <p className="font-chinese text-[13px] sm:text-sm font-bold text-[#49352D] leading-snug">
+                                    {currentCard.exampleSentence.hanzi}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (currentCard.exampleSentence) {
+                                        playExampleSentence(currentCard.exampleSentence);
+                                      }
+                                    }}
+                                    aria-label={t.playExampleLabel}
+                                    title={t.playExampleLabel}
+                                    className="pressable-sm w-7 h-7 rounded-full bg-[#FAD7DC]/80 hover:bg-[#F4B5BE] text-[#49352D] flex items-center justify-center cursor-pointer shrink-0"
+                                  >
+                                    <Volume2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                {currentCard.exampleSentence.pinyin && (
+                                  <p className="text-[11px] font-medium text-[#8C7568] leading-snug mt-0.5">
+                                    {currentCard.exampleSentence.pinyin}
+                                  </p>
+                                )}
+                                {currentCard.exampleSentence.english && (
+                                  <p className="text-xs font-semibold text-[#5E473B] leading-snug mt-0.5">
+                                    {currentCard.exampleSentence.english}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {hasNotesDetail && bridgeNoteText && (
+                              <div
+                                className={`w-full ${
+                                  hasExampleDetail || hasGermanDetail
+                                    ? `mt-2 pt-2 border-t ${modeMeta.hairlineColor}`
+                                    : `pt-2 border-t ${modeMeta.hairlineColor}`
+                                }`}
+                              >
+                                <p className="text-[11px] sm:text-xs font-semibold text-[#5E473B] leading-snug inline-flex items-baseline justify-center gap-1.5 flex-wrap">
+                                  {isDivergent && (
+                                    <span className="inline-flex items-center gap-1 text-[#9A5D24] font-bold">
+                                      <span
+                                        aria-hidden="true"
+                                        className="w-1.5 h-1.5 rounded-full bg-[#C9813A] inline-block"
+                                      />
+                                      <span>{t.cantoneseDiffShort}</span>
+                                    </span>
+                                  )}
+                                  <span>{bridgeNoteText}</span>
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </CollapsibleRow>
                       </div>
                     );
                   };
@@ -1023,16 +996,18 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                 cardSurfaceRef.current.style.transition = 'none';
                               }
                             } else {
-                              // Allow native vertical scroll inside revealed card content if scrollable
-                              const scrollPane = (e.target as HTMLElement | null)?.closest(
-                                '[data-card-scroll="true"]'
-                              ) as HTMLElement | null;
-                              if (
-                                scrollPane &&
-                                scrollPane.scrollHeight > scrollPane.clientHeight + 2
-                              ) {
-                                touchTrackRef.current = null;
-                                return;
+                              // Only yield vertical drag to scroll when Stage 2 actually overflows
+                              if (revealStage >= 2) {
+                                const scrollPane = (e.target as HTMLElement | null)?.closest(
+                                  '[data-card-scroll="true"]'
+                                ) as HTMLElement | null;
+                                if (
+                                  scrollPane &&
+                                  scrollPane.scrollHeight > scrollPane.clientHeight + 4
+                                ) {
+                                  touchTrackRef.current = null;
+                                  return;
+                                }
                               }
                               track.axis = 'y';
                               if (cardSurfaceRef.current) {
@@ -1139,7 +1114,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           touchTrackRef.current = null;
                           resetDragTransform();
                         }}
-                        className={`relative overflow-hidden touch-pan-y rounded-3xl border-2 p-4 sm:p-6 h-[380px] sm:h-[432px] flex flex-col transition-[background-color,border-color] duration-200 ease-out shadow-xs ${cardSurfaceClass}`}
+                        className={`card-tap-clean relative overflow-hidden touch-pan-y rounded-3xl border-2 p-4 sm:p-6 h-[416px] sm:h-[460px] flex flex-col transition-[background-color,border-color] duration-200 ease-out shadow-xs ${cardSurfaceClass}`}
                       >
                         {/* Directional Drag Edge Hints (pure DOM opacity/transform updates) */}
                         <div
@@ -1205,7 +1180,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           )}
                         </div>
 
-                        {/* MODE 1: VOCABULARY — Open stationery with anchored prompt & hairline reveal */}
+                        {/* MODE 1: VOCABULARY — Centered front -> 40% compact top prompt + 60% meaning & details */}
                         {effectiveMode === 'vocab' && (
                           <div
                             className="relative z-10 flex-1 min-h-0 flex flex-col cursor-pointer select-none"
@@ -1214,23 +1189,41 @@ export const StudySection: React.FC<StudySectionProps> = ({
                               advanceCardDisclosure('pointer');
                             }}
                           >
-                            {/* Upper prompt anchor — zero vertical shift on reveal */}
-                            <div className="shrink-0 flex flex-col items-center justify-center pt-5 sm:pt-6 pb-4 text-center">
+                            {/* Prompt zone: 100% centered before reveal -> glides & shrinks to top 38–40% */}
+                            <div
+                              data-revealed={isRevealed ? 'true' : undefined}
+                              data-instant={isInstantInput ? 'true' : undefined}
+                              className={`prompt-stage min-h-0 flex flex-col items-center justify-center text-center ${
+                                isRevealed ? 'pt-1 pb-2' : 'pt-2 pb-6'
+                              }`}
+                            >
                               {isChineseFront ? (
                                 <>
-                                  <p className="font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-none select-all">
+                                  <p
+                                    data-compact={isRevealed ? 'true' : undefined}
+                                    data-instant={isInstantInput ? 'true' : undefined}
+                                    className="prompt-hanzi font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-none"
+                                  >
                                     {currentCard.hanzi}
                                   </p>
                                   {currentCard.traditional &&
                                     currentCard.traditional !== currentCard.hanzi && (
-                                      <p className="mt-1.5 text-xs font-medium text-[#968074]">
+                                      <p
+                                        className={`text-[11px] sm:text-xs font-medium text-[#968074] ${
+                                          isRevealed ? 'mt-0.5' : 'mt-2'
+                                        }`}
+                                      >
                                         {t.traditionalLabel}{' '}
                                         <span className="font-chinese">
                                           {currentCard.traditional}
                                         </span>
                                       </p>
                                     )}
-                                  <div className="mt-3.5 min-h-[40px] flex items-center justify-center gap-2.5 flex-wrap">
+                                  <div
+                                    className={`flex items-center justify-center gap-2 flex-wrap ${
+                                      isRevealed ? 'mt-1.5 min-h-[34px]' : 'mt-4 min-h-[40px]'
+                                    }`}
+                                  >
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -1238,7 +1231,9 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                         playCurrentMandarin();
                                       }}
                                       aria-label="Play pronunciation"
-                                      className={`pressable-sm w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
+                                      className={`pressable-sm rounded-full flex items-center justify-center cursor-pointer ${
+                                        isRevealed ? 'w-8 h-8' : 'w-10 h-10'
+                                      } ${
                                         isSpeaking
                                           ? 'bg-[#E98F9C] text-white scale-105'
                                           : 'bg-[#FAD7DC]/80 text-[#49352D] hover:bg-[#F4B5BE]'
@@ -1247,11 +1242,17 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       {isLoadingAudio ? (
                                         <Loader2 className="w-4 h-4 animate-spin" />
                                       ) : (
-                                        <Volume2 className="w-5 h-5" />
+                                        <Volume2 className={isRevealed ? 'w-4 h-4' : 'w-5 h-5'} />
                                       )}
                                     </button>
                                     {settings.showPinyin && (
-                                      <span className="text-lg sm:text-xl font-bold text-[#6B5344]">
+                                      <span
+                                        className={`font-bold text-[#6B5344] ${
+                                          isRevealed
+                                            ? 'text-base sm:text-lg'
+                                            : 'text-lg sm:text-xl'
+                                        }`}
+                                      >
                                         {currentCard.pinyin}
                                       </span>
                                     )}
@@ -1261,7 +1262,11 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       open={settings.showPinyin}
                                       instant={isInstantInput}
                                     >
-                                      <p className="pt-1.5 text-xs font-medium text-[#968074]">
+                                      <p
+                                        className={`text-[11px] sm:text-xs font-medium text-[#968074] ${
+                                          isRevealed ? 'pt-0.5' : 'pt-1.5'
+                                        }`}
+                                      >
                                         {t.cantoneseInlineLabel}{' '}
                                         <span aria-hidden="true">·</span>{' '}
                                         <span className="font-semibold text-[#6B5344]">
@@ -1273,124 +1278,141 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                 </>
                               ) : (
                                 <>
-                                  <p className="text-2xl sm:text-3xl font-bold text-[#49352D] leading-snug px-2">
+                                  <p
+                                    className={`font-bold text-[#49352D] leading-snug px-2 ${
+                                      isRevealed
+                                        ? 'text-lg sm:text-xl'
+                                        : 'text-2xl sm:text-3xl'
+                                    }`}
+                                  >
                                     {primaryMeaning}
                                   </p>
                                   {(currentCard.level || currentCard.grammar) && (
-                                    <p className="text-xs font-medium text-[#8C7568] mt-1.5">
+                                    <p className="text-xs font-medium text-[#8C7568] mt-1">
                                       {currentCard.level}
                                       {currentCard.grammar ? ` · ${currentCard.grammar}` : ''}
                                     </p>
                                   )}
                                 </>
                               )}
+
+                              {!isRevealed && (
+                                <p className="mt-6 text-xs font-medium text-[#9C877B]">
+                                  {isChineseFront ? t.tapToRevealEn : t.tapToRevealZh}
+                                </p>
+                              )}
                             </div>
 
-                            {/* Subtle stationery hairline divider */}
+                            {/* Lower 60% answer stage: unfolds smoothly after 1st tap */}
                             <div
-                              aria-hidden="true"
-                              className={`shrink-0 w-full max-w-sm mx-auto border-t transition-opacity duration-200 ${
-                                isRevealed
-                                  ? `${modeMeta.hairlineColor} opacity-100`
-                                  : 'border-[#E6D7C8]/50 opacity-55'
-                              }`}
-                            />
-
-                            {/* Lower answer stage — meaning-first open stationery + disclosure chips */}
-                            <div
-                              data-card-scroll="true"
-                              className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-4 pb-2"
+                              data-revealed={isRevealed ? 'true' : undefined}
+                              data-instant={isInstantInput ? 'true' : undefined}
+                              className="answer-stage min-h-0 flex flex-col items-center"
                             >
-                              {!isRevealed ? (
-                                <div className="my-auto pb-2 flex flex-col items-center">
-                                  <p className="text-xs font-medium text-[#9C877B]">
-                                    {isChineseFront ? t.tapToRevealEn : t.tapToRevealZh}
-                                  </p>
-                                </div>
-                              ) : (
-                                <div
-                                  data-instant={isInstantInput ? 'true' : undefined}
-                                  className="card-reveal-enter my-auto w-full flex flex-col items-center text-center"
-                                >
-                                  {isChineseFront ? (
-                                    <>
-                                      <p className="text-2xl sm:text-[26px] font-bold text-[#49352D] leading-snug px-2">
-                                        {primaryMeaning}
-                                      </p>
-                                      {(currentCard.level || currentCard.grammar) && (
-                                        <p className="mt-1 text-xs font-medium text-[#8C7568]">
-                                          {currentCard.level}
-                                          {currentCard.grammar
-                                            ? ` · ${currentCard.grammar}`
-                                            : ''}
-                                        </p>
-                                      )}
-                                    </>
-                                  ) : (
-                                    <>
-                                      <p className="font-chinese text-4xl sm:text-5xl font-bold text-[#49352D] leading-tight select-all">
-                                        {currentCard.hanzi}
-                                      </p>
-                                      {currentCard.traditional &&
-                                        currentCard.traditional !== currentCard.hanzi && (
-                                          <p className="mt-1 text-xs font-medium text-[#968074]">
-                                            {t.traditionalLabel}{' '}
-                                            <span className="font-chinese">
-                                              {currentCard.traditional}
-                                            </span>
+                              {isRevealed && (
+                                <>
+                                  <div
+                                    aria-hidden="true"
+                                    className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
+                                  />
+                                  <div
+                                    data-card-scroll="true"
+                                    className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3 pb-1"
+                                  >
+                                    <div
+                                      data-instant={isInstantInput ? 'true' : undefined}
+                                      className="card-reveal-enter my-auto w-full flex flex-col items-center text-center"
+                                    >
+                                      {isChineseFront ? (
+                                        <>
+                                          <p
+                                            className={`font-bold text-[#49352D] leading-snug px-2 ${
+                                              revealStage >= 2
+                                                ? 'text-lg sm:text-xl'
+                                                : 'text-2xl sm:text-[26px]'
+                                            }`}
+                                          >
+                                            {primaryMeaning}
                                           </p>
-                                        )}
-                                      <div className="mt-2.5 flex items-center justify-center gap-2.5">
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            playCurrentMandarin();
-                                          }}
-                                          aria-label="Play pronunciation"
-                                          className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
-                                            isSpeaking
-                                              ? 'bg-[#E98F9C] text-white scale-105'
-                                              : 'bg-[#FAD7DC]/80 text-[#49352D] hover:bg-[#F4B5BE]'
-                                          }`}
-                                        >
-                                          {isLoadingAudio ? (
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                          ) : (
-                                            <Volume2 className="w-4 h-4" />
+                                          {(currentCard.level || currentCard.grammar) && (
+                                            <p className="mt-0.5 text-[11px] sm:text-xs font-medium text-[#8C7568]">
+                                              {currentCard.level}
+                                              {currentCard.grammar
+                                                ? ` · ${currentCard.grammar}`
+                                                : ''}
+                                            </p>
                                           )}
-                                        </button>
-                                        <span className="text-base sm:text-lg font-bold text-[#6B5344]">
-                                          {currentCard.pinyin}
-                                        </span>
-                                      </div>
-                                      {currentCard.cantoneseJyutping && (
-                                        <p className="mt-1 text-xs font-medium text-[#968074]">
-                                          {t.cantoneseInlineLabel}{' '}
-                                          <span aria-hidden="true">·</span>{' '}
-                                          <span className="font-semibold text-[#6B5344]">
-                                            {currentCard.cantoneseJyutping}
-                                          </span>
-                                        </p>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <p
+                                            className={`font-chinese font-bold text-[#49352D] leading-tight ${
+                                              revealStage >= 2
+                                                ? 'text-3xl sm:text-4xl'
+                                                : 'text-4xl sm:text-5xl'
+                                            }`}
+                                          >
+                                            {currentCard.hanzi}
+                                          </p>
+                                          {currentCard.traditional &&
+                                            currentCard.traditional !== currentCard.hanzi && (
+                                              <p className="mt-0.5 text-[11px] font-medium text-[#968074]">
+                                                {t.traditionalLabel}{' '}
+                                                <span className="font-chinese">
+                                                  {currentCard.traditional}
+                                                </span>
+                                              </p>
+                                            )}
+                                          <div className="mt-1.5 flex items-center justify-center gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                playCurrentMandarin();
+                                              }}
+                                              aria-label="Play pronunciation"
+                                              className={`pressable-sm w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
+                                                isSpeaking
+                                                  ? 'bg-[#E98F9C] text-white scale-105'
+                                                  : 'bg-[#FAD7DC]/80 text-[#49352D] hover:bg-[#F4B5BE]'
+                                              }`}
+                                            >
+                                              {isLoadingAudio ? (
+                                                <Loader2 className="w-4 h-4 animate-spin" />
+                                              ) : (
+                                                <Volume2 className="w-4 h-4" />
+                                              )}
+                                            </button>
+                                            <span className="text-base sm:text-lg font-bold text-[#6B5344]">
+                                              {currentCard.pinyin}
+                                            </span>
+                                          </div>
+                                          {currentCard.cantoneseJyutping && (
+                                            <p className="mt-0.5 text-[11px] font-medium text-[#968074]">
+                                              {t.cantoneseInlineLabel}{' '}
+                                              <span aria-hidden="true">·</span>{' '}
+                                              <span className="font-semibold text-[#6B5344]">
+                                                {currentCard.cantoneseJyutping}
+                                              </span>
+                                            </p>
+                                          )}
+                                        </>
                                       )}
-                                    </>
-                                  )}
 
-                                  {renderDetailDisclosure()}
-                                </div>
+                                      {renderStage2Details()}
+                                    </div>
+                                  </div>
+                                </>
                               )}
                             </div>
                           </div>
                         )}
 
-                        {/* MODE 2: WRITING PRACTICE — Open stationery prompt & inline comparison */}
+                        {/* MODE 2: WRITING PRACTICE — Open stationery prompt & 40/60 staged reveal */}
                         {effectiveMode === 'writing' && (
                           <div className="relative z-10 flex-1 min-h-0 flex flex-col text-center">
                             {!isRevealed ? (
-                              <div
-                                data-card-scroll="true"
-                                className="flex-1 min-h-0 overflow-y-auto no-scrollbar py-2 flex flex-col items-center"
-                              >
+                              <div className="flex-1 min-h-0 flex flex-col items-center justify-center py-2">
                                 <form
                                   onSubmit={handleCheckWriting}
                                   className="my-auto w-full max-w-sm mx-auto flex flex-col items-center pb-3"
@@ -1442,7 +1464,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       autoCorrect="off"
                                       autoCapitalize="off"
                                       spellCheck={false}
-                                      className="w-full h-12 px-4 pr-16 rounded-2xl bg-[#FFFDF9]/90 border border-[#C5D4B3] focus:border-[#8FA47D] focus:outline-none font-chinese text-xl font-bold text-[#49352D] placeholder:font-sans placeholder:text-sm placeholder:font-medium placeholder:text-[#A39286] text-center"
+                                      className="w-full h-12 px-4 pr-16 rounded-2xl bg-[#FFFDF9]/90 border border-[#C5D4B3] focus:border-[#8FA47D] focus:outline-none font-chinese text-xl font-bold text-[#49352D] placeholder:font-sans placeholder:text-sm placeholder:font-medium placeholder:text-[#A39286] text-center select-text"
                                     />
 
                                     <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -1475,30 +1497,38 @@ export const StudySection: React.FC<StudySectionProps> = ({
                             ) : (
                               <div
                                 data-instant={isInstantInput ? 'true' : undefined}
-                                className="card-reveal-enter flex-1 min-h-0 flex flex-col"
+                                onClick={(e) => {
+                                  if ((e.target as HTMLElement).closest('button')) return;
+                                  advanceCardDisclosure('pointer');
+                                }}
+                                className="card-reveal-enter flex-1 min-h-0 flex flex-col cursor-pointer select-none"
                               >
-                                <div className="shrink-0 flex flex-col items-center pt-3 pb-3.5 text-center">
+                                {/* Top 40% compact answer prompt */}
+                                <div className="basis-[40%] min-h-0 flex flex-col items-center justify-center pt-1 pb-2 text-center">
                                   <p className="text-xs font-semibold text-[#8C7568]">
                                     {primaryMeaning}
                                   </p>
-                                  <p className="mt-1.5 font-chinese text-5xl sm:text-6xl font-bold text-[#49352D] tracking-wide leading-none select-all">
+                                  <p className="mt-1 font-chinese text-4xl sm:text-5xl font-bold text-[#49352D] tracking-wide leading-none">
                                     {currentCard.hanzi}
                                   </p>
                                   {currentCard.traditional &&
                                     currentCard.traditional !== currentCard.hanzi && (
-                                      <p className="mt-1.5 text-xs font-medium text-[#968074]">
+                                      <p className="mt-0.5 text-[11px] font-medium text-[#968074]">
                                         {t.traditionalLabel}{' '}
                                         <span className="font-chinese">
                                           {currentCard.traditional}
                                         </span>
                                       </p>
                                     )}
-                                  <div className="mt-3 flex items-center justify-center gap-2.5">
+                                  <div className="mt-2 flex items-center justify-center gap-2">
                                     <button
                                       type="button"
-                                      onClick={() => playCurrentMandarin()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        playCurrentMandarin();
+                                      }}
                                       aria-label="Mandarin audio"
-                                      className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                                      className={`pressable-sm w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
                                         isSpeaking
                                           ? 'bg-[#8FA47D] text-white scale-105'
                                           : 'bg-[#DCE5D0] text-[#49352D] hover:bg-[#C9D6B8]'
@@ -1510,12 +1540,12 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                         <Volume2 className="w-4 h-4" />
                                       )}
                                     </button>
-                                    <span className="text-lg sm:text-xl font-bold text-[#6B5344]">
+                                    <span className="text-base sm:text-lg font-bold text-[#6B5344]">
                                       {currentCard.pinyin}
                                     </span>
                                   </div>
                                   {currentCard.cantoneseJyutping && (
-                                    <p className="mt-1 text-xs font-medium text-[#968074]">
+                                    <p className="mt-0.5 text-[11px] font-medium text-[#968074]">
                                       {t.cantoneseInlineLabel}{' '}
                                       <span aria-hidden="true">·</span>{' '}
                                       <span className="font-semibold text-[#6B5344]">
@@ -1530,12 +1560,12 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
                                 />
 
+                                {/* Bottom 60% comparison + Stage 2 details */}
                                 <div
                                   data-card-scroll="true"
-                                  className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3.5 pb-2"
+                                  className="basis-[60%] min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3 pb-1"
                                 >
                                   <div className="my-auto w-full flex flex-col items-center">
-                                    {/* Inline open-stationery comparison — zero nested box */}
                                     {writingSubmitted && writingInput.trim().length > 0 ? (
                                       normalizeHanziForCheck(writingInput) ===
                                       normalizeHanziForCheck(currentCard.hanzi) ? (
@@ -1573,7 +1603,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       </p>
                                     )}
 
-                                    {renderDetailDisclosure()}
+                                    {renderStage2Details()}
                                   </div>
                                 </div>
                               </div>
@@ -1581,7 +1611,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                           </div>
                         )}
 
-                        {/* MODE 3: LISTENING PRACTICE — Open stationery audio & hairline reveal */}
+                        {/* MODE 3: LISTENING PRACTICE — Centered audio front -> 40/60 staged reveal */}
                         {effectiveMode === 'listening' && (
                           <div
                             className="relative z-10 flex-1 min-h-0 flex flex-col text-center cursor-pointer select-none"
@@ -1658,20 +1688,21 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                 data-instant={isInstantInput ? 'true' : undefined}
                                 className="card-reveal-enter flex-1 min-h-0 flex flex-col"
                               >
-                                <div className="shrink-0 flex flex-col items-center pt-4 pb-4 text-center">
-                                  <p className="font-chinese text-3xl sm:text-4xl font-bold text-[#49352D] leading-snug select-all">
+                                {/* Top 40% Mandarin transcript */}
+                                <div className="basis-[40%] min-h-0 flex flex-col items-center justify-center pt-1 pb-2 text-center">
+                                  <p className="font-chinese text-2xl sm:text-3xl font-bold text-[#49352D] leading-snug">
                                     {currentCard.hanzi}
                                   </p>
                                   {currentCard.traditional &&
                                     currentCard.traditional !== currentCard.hanzi && (
-                                      <p className="mt-1 text-xs font-medium text-[#968074]">
+                                      <p className="mt-0.5 text-[11px] font-medium text-[#968074]">
                                         {t.traditionalLabel}{' '}
                                         <span className="font-chinese">
                                           {currentCard.traditional}
                                         </span>
                                       </p>
                                     )}
-                                  <div className="mt-3 flex items-center justify-center gap-2.5">
+                                  <div className="mt-2 flex items-center justify-center gap-2">
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -1679,7 +1710,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                         playCurrentMandarin();
                                       }}
                                       aria-label="Mandarin Satz erneut anhören"
-                                      className={`pressable-sm w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                                      className={`pressable-sm w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
                                         isSpeaking
                                           ? 'bg-[#E98F9C] text-white scale-105'
                                           : 'bg-[#FAD7DC]/85 text-[#49352D] hover:bg-[#F4B5BE]'
@@ -1691,12 +1722,12 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                         <Volume2 className="w-4 h-4" />
                                       )}
                                     </button>
-                                    <span className="text-base sm:text-lg font-bold text-[#6B5344]">
+                                    <span className="text-sm sm:text-base font-bold text-[#6B5344]">
                                       {currentCard.pinyin}
                                     </span>
                                   </div>
                                   {currentCard.cantoneseJyutping && (
-                                    <p className="mt-1 text-xs font-medium text-[#968074]">
+                                    <p className="mt-0.5 text-[11px] font-medium text-[#968074]">
                                       {t.cantoneseInlineLabel}{' '}
                                       <span aria-hidden="true">·</span>{' '}
                                       <span className="font-semibold text-[#6B5344]">
@@ -1711,16 +1742,23 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                   className={`shrink-0 w-full max-w-sm mx-auto border-t ${modeMeta.hairlineColor}`}
                                 />
 
+                                {/* Bottom 60% meaning + Stage 2 details */}
                                 <div
                                   data-card-scroll="true"
-                                  className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-4 pb-2"
+                                  className="basis-[60%] min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center px-1 pt-3 pb-1"
                                 >
                                   <div className="my-auto w-full flex flex-col items-center text-center">
-                                    <p className="text-lg sm:text-xl font-bold text-[#49352D] leading-snug px-2">
+                                    <p
+                                      className={`font-bold text-[#49352D] leading-snug px-2 ${
+                                        revealStage >= 2
+                                          ? 'text-base sm:text-lg'
+                                          : 'text-lg sm:text-xl'
+                                      }`}
+                                    >
                                       {primaryMeaning}
                                     </p>
                                     {(currentCard.level || currentCard.grammar) && (
-                                      <p className="mt-1 text-xs font-medium text-[#8C7568]">
+                                      <p className="mt-0.5 text-[11px] sm:text-xs font-medium text-[#8C7568]">
                                         {currentCard.level}
                                         {currentCard.grammar
                                           ? ` · ${currentCard.grammar}`
@@ -1728,7 +1766,7 @@ export const StudySection: React.FC<StudySectionProps> = ({
                                       </p>
                                     )}
 
-                                    {renderDetailDisclosure()}
+                                    {renderStage2Details()}
                                   </div>
                                 </div>
                               </div>
